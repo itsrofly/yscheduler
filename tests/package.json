@@ -1,0 +1,19 @@
+{
+    "name": "@yscheduler/testing",
+    "type": "module",
+    "private": true,
+    "scripts": {
+        "itest": "NODE_OPTIONS=--experimental-vm-modules NODE_NO_WARNINGS=1 FORCE_COLOR=1 jest"
+    },
+    "devDependencies": {
+        "@types/jest": "catalog:",
+        "@types/node": "catalog:",
+        "@yscheduler/sdk": "workspace:*",
+        "dotenv": "catalog:",
+        "jest": "catalog:",
+        "ts-jest": "catalog:",
+        "ts-node": "catalog:",
+        "ts-node-dev": "catalog:",
+        "typescript": "catalog:"
+    }
+}

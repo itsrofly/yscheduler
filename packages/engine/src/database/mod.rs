@@ -1,0 +1,244 @@
+use std::time::{Duration, SystemTime};
+
+use crate::{
+    crypto::{Encryption, EncryptionConfig},
+    models::{
+        documents::{EventDocument, MessageDocument},
+        event::Event,
+        message::Message,
+    },
+};
+use anyhow::{Result, anyhow};
+use mongodb::{
+    Client, Collection, IndexModel,
+    bson::{DateTime, doc, oid::ObjectId},
+    options::IndexOptions,
+};
+
+pub struct Collections {
+    pub messages: Collection<MessageDocument>,
+    pub events: Collection<EventDocument>,
+}
+
+pub struct DatabaseConfig {
+    pub uri: String,
+    pub database_name: String,
+    pub encryption_config: EncryptionConfig,
+    pub options: Option<DatabaseOptions>,
+}
+
+pub struct DatabaseOptions {
+    pub documents_age_days: u64,
+}
+
+pub struct Database {
+    _client: Client,
+    encryption: Encryption,
+    collections: Collections,
+    options: DatabaseOptions,
+}
+
+impl Database {
+    pub async fn new(config: DatabaseConfig) -> Result<Self> {
+        let client = Client::with_uri_str(config.uri).await?;
+
+        let encryption = Encryption::new(config.encryption_config)?;
+
+        let collections = Collections {
+            messages: Self::create_expiration_ttl(
+                client
+                    .database(&config.database_name)
+                    .collection("messages"),
+            )
+            .await?,
+
+            events: Self::create_expiration_ttl(
+                client.database(&config.database_name).collection("events"),
+            )
+            .await?,
+        };
+
+        Ok(Self {
+            _client: client,
+            encryption,
+            collections,
+            options: config.options.unwrap_or(DatabaseOptions {
+                documents_age_days: 30, // 30 days
+            }),
+        })
+    }
+
+    async fn create_expiration_ttl<T: Send + Sync>(
+        collection: Collection<T>,
+    ) -> Result<Collection<T>> {
+        let index = IndexModel::builder()
+            .keys(doc! { "expires_at": 1 })
+            .options(
+                IndexOptions::builder()
+                    .name("expires_at_ttl".to_string())
+                    .expire_after(Duration::ZERO)
+                    .build(),
+            )
+            .build();
+
+        collection.create_index(index).await?;
+        Ok(collection)
+    }
+
+    async fn set_expiration(&self, message_id: ObjectId) -> Result<DateTime> {
+        let date_time = DateTime::from_system_time(
+            SystemTime::now() + Duration::from_hours(self.options.documents_age_days * 24),
+        );
+        let set_expires_at_doc = doc! {
+            "$set": {
+                "expires_at": date_time
+            }
+        };
+
+        self.collections
+            .messages
+            .update_one(doc! { "_id": message_id }, set_expires_at_doc.clone())
+            .await?;
+
+        self.collections
+            .events
+            .update_many(doc! { "message_id": message_id }, set_expires_at_doc)
+            .await?;
+
+        Ok(date_time)
+    }
+
+    async fn clear_expiration(&self, message_id: ObjectId) -> Result<()> {
+        let clear_expiration_doc = doc! { "$unset": { "expires_at": "" } };
+
+        self.collections
+            .messages
+            .update_one(
+                doc! { "_id": message_id, "expires_at": { "$exists": true } },
+                clear_expiration_doc.clone(),
+            )
+            .await?;
+
+        self.collections
+            .events
+            .update_many(
+                doc! { "message_id": message_id, "expires_at": { "$exists": true }, },
+                clear_expiration_doc,
+            )
+            .await?;
+
+        Ok(())
+    }
+
+    pub async fn insert_message(&self, msg: Message) -> Result<ObjectId> {
+        let body = msg
+            .body
+            .map(|body| self.encryption.encrypt(body))
+            .transpose()?;
+
+        let result = self
+            .collections
+            .messages
+            .insert_one(MessageDocument {
+                body,
+                url: msg.url,
+                method: msg.method,
+                retry: msg.retry,
+                flow: msg.flow,
+                delay: msg.delay,
+                created_at: DateTime::now(),
+                expires_at: None,
+            })
+            .await?;
+
+        match result.inserted_id.as_object_id() {
+            Some(o) => Ok(o),
+            None => Err(anyhow!("Failed to get inserted message id as object_id")),
+        }
+    }
+
+    pub async fn find_message_with_decrypt(
+        &self,
+        message_id: ObjectId,
+    ) -> Result<Option<(Message, Option<DateTime>)>> {
+        let Some(document) = self
+            .collections
+            .messages
+            .find_one(doc! { "_id": message_id })
+            .await?
+        else {
+            return Ok(None);
+        };
+
+        let body = document
+            .body
+            .map(|body| {
+                self.encryption
+                    .decrypt(body.version, body.nonce, body.ciphertext)
+            })
+            .transpose()?;
+
+        Ok(Some((
+            Message {
+                url: document.url,
+                method: document.method,
+                body,
+                flow: document.flow,
+                retry: document.retry,
+                delay: document.delay,
+            },
+            document.expires_at,
+        )))
+    }
+
+    pub async fn insert_event(&self, message_id: ObjectId, event: Event) -> Result<ObjectId> {
+        let should_delete = match &event {
+            Event::Canceled => true,
+            Event::Completed(_) => true,
+            Event::Failed(e) => e.remaining_attempts == 0,
+            _ => false,
+        };
+
+        let mut expires_at: Option<DateTime> = None;
+
+        if should_delete {
+            expires_at = Some(self.set_expiration(message_id).await?);
+        } else {
+            self.clear_expiration(message_id).await?;
+        }
+
+        let result = self
+            .collections
+            .events
+            .insert_one(EventDocument {
+                message_id,
+                event,
+                expires_at,
+                occurred_at: DateTime::now(),
+            })
+            .await?;
+
+        match result.inserted_id.as_object_id() {
+            Some(o) => Ok(o),
+            None => Err(anyhow!("Failed to get inserted event id as object_id")),
+        }
+    }
+
+    pub async fn find_latest_event(
+        &self,
+        message_id: ObjectId,
+        event_type: Option<&str>,
+    ) -> Result<Option<EventDocument>> {
+        let mut filter = doc! { "message_id": message_id };
+        if let Some(event_type) = event_type {
+            filter.insert("event.type", event_type);
+        }
+
+        Ok(self
+            .collections
+            .events
+            .find_one(filter)
+            .sort(doc! { "occurred_at": -1 })
+            .await?)
+    }
+}

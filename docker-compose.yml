@@ -1,0 +1,67 @@
+services:
+  api:
+    image: scheduler/api
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - 3000:3000
+    environment:
+      REDIS_URL: redis://redis:6379
+      MONGODB_URI: mongodb://mongodb:27017/scheduler
+      API_TOKEN_KEY: ${API_TOKEN_KEY:?Run scripts/up.sh to generate local keys}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Run scripts/up.sh to generate local keys}
+      ACTIVE_KEY: ${ACTIVE_KEY:?Run scripts/up.sh to generate local keys}
+      DECRYPTION_KEYS: ${DECRYPTION_KEYS:-${ACTIVE_KEY}}
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/v1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  tests:
+    image: scheduler/tests
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      HOSTNAME: tests
+      SCHEDULER_URL: http://api:3000
+      SCHEDULER_TOKEN_KEY: ${API_TOKEN_KEY:?}
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  mongodb:
+    image: mongo:8
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  redis-data:
+  mongodb-data:

@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "types": [
+      "node",
+      "@types/jest"
+    ]
+  },
+  "extends": "../tsconfig.json",
+  "include": [
+    "src/**/*.ts"
+  ],
+}
