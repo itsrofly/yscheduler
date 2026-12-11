@@ -6,3 +6,9 @@ other HTTP messages asynchronously.
 ## Requirements
 
 - Node.js 22+ and Yarn 4
+
+## Contributing
+
+Before contributing, please read the [Contributing Guidelines](CONTRIBUTING.md).
+
+All development tasks must be associated with a GitHub Issue and submitted through a pull request.

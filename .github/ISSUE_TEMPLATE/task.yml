@@ -1,0 +1,52 @@
+name: Task
+description: Create a task, feature, bug fix, or maintenance issue.
+
+
+# Default title prefix:
+#   [TASK]
+# Default label:
+#   task
+
+---
+type:
+  description: "Select the type of task"
+  required: true
+  type: choice
+  options:
+    - Feature
+    - Bug Fix
+    - Performance
+    - Refactoring
+    - Testing
+    - Documentation
+    - Styling
+    - Build / Dependencies
+    - CI / Automation
+    - Maintenance
+
+objective:
+  description: "What needs to be accomplished and why?"
+  required: true
+  type: string
+
+requirements:
+  description: "Expected functionality, changes, and constraints."
+  required: true
+  type: string
+
+acceptance:
+  description: |
+    Clear conditions that must be met before the task is considered complete.
+
+    Example checklist items:
+
+    - [ ] Expected behavior is implemented.
+    - [ ] Relevant tests pass.
+    - [ ] Documentation is updated if necessary.
+  required: true
+  type: string
+
+"additional context":
+  description: "Any relevant technical details, references, screenshots, or links."
+  required: false
+  type: string
