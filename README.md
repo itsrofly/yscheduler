@@ -6,6 +6,8 @@ other HTTP messages asynchronously.
 ## Requirements
 
 - Node.js 22+ and Yarn 4
+- Cargo 1.99.1+
+- cmake
 
 ## Contributing
 

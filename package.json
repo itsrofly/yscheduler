@@ -6,6 +6,8 @@
     },
     "private": true,
     "scripts": {
+        "gen:encryption": "cargo run -p engine --bin gen_encryption_key",
+        "gen:signing": "cargo run -p engine --bin gen_signing_key",
         "test": "yarn workspace @yscheduler/testing run test",
         "build:js:sdk": "yarn workspaces foreach --recursive --from @yscheduler/sdk run build",
         "postinstall": "yarn build:js:sdk"
