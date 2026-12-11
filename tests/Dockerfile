@@ -16,6 +16,4 @@ COPY tests/src tests/src
 
 RUN yarn install
 
-WORKDIR /usr/src/app/tests
-
-CMD ["yarn", "workspace", "@yscheduler/testing", "test", "--runInBand"]
+CMD ["yarn", "run",  "test", "--runInBand"]

@@ -6,7 +6,9 @@
     },
     "private": true,
     "scripts": {
-        "postinstall": "bash -c 'if command -v cargo >/dev/null 2>&1; then cargo check --workspace; else echo \"Skipping cargo check: cargo is not installed\"; fi'"
+        "test": "yarn workspace @yscheduler/testing run test",
+        "build:js:sdk": "yarn workspaces foreach --recursive --from @yscheduler/sdk run build",
+        "postinstall": "yarn build:js:sdk"
     },
     "workspaces": [
         "apps/dashboard",
