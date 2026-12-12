@@ -1,7 +1,6 @@
 name: Task
 description: Create a task, feature, bug fix, or maintenance issue.
 
-
 # Default title prefix:
 #   [TASK]
 # Default label:
@@ -30,11 +29,6 @@ objective:
   type: string
 
 requirements:
-  description: "Expected functionality, changes, and constraints."
-  required: true
-  type: string
-
-acceptance:
   description: |
     Clear conditions that must be met before the task is considered complete.
 

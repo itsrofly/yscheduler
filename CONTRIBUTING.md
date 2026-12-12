@@ -85,7 +85,6 @@ Every branch must be associated with an open GitHub Issue that contains:
 - **Type** (Feature, Bug Fix, etc.)
 - **Objective**
 - **Requirements**
-- **Acceptance Criteria**
 - Optional **Additional Context**
 
 The issue template is defined in `.github/ISSUE_TEMPLATE/task.yml`.
@@ -94,7 +93,7 @@ The issue template is defined in `.github/ISSUE_TEMPLATE/task.yml`.
 
 Pull requests should target `main`, reference the corresponding issue, and follow the pull request template in `.github/pull_request_template.md`. PR titles must follow Conventional Commits using the types documented above; optional scopes and breaking-change `!` markers are supported.
 
-The **PR Validation** workflow runs for pull requests targeting `main` when they are opened, edited, updated with new commits, or reopened. It checks the title, development branch format (`<type>/<issue-number>-<short-description>`), a matching closing issue reference (`Closes #N`, `Fixes #N`, or `Resolves #N`), and the Summary, Related Issue, Changes, Testing, and Checklist headings in the description. If validation fails, update the title or source branch, use a closing keyword for the existing related issue, or restore any missing template headings. The heading check does not inspect section content or recognize renamed headings. The Testing section is not evaluated, and checklist items do not need to be checked.
+The **PR Validation** workflow runs for pull requests targeting `main` when they are opened, edited, updated with new commits, or reopened. It checks the title, development branch format (`<type>/<issue-number>-<short-description>`), a matching closing issue reference (`Closes #N`, `Fixes #N`, or `Resolves #N`), and the Summary, Related Issue, and Checklist headings in the description. If validation fails, update the title or source branch, use a closing keyword for the existing related issue, or restore any missing template headings. The heading check does not inspect section content or recognize renamed headings. Checklist items do not need to be checked.
 
 Release Please uses the `release-please--branches--main` source branch. Its PR skips development branch, issue-reference, and template-heading checks, but its title is still validated.
 
@@ -141,7 +140,7 @@ Use the appropriate space depending on the purpose:
 | Community support                 | Actionable development work       |
 | Sharing projects and integrations | Refactoring and maintenance tasks |
 
-If a discussion results in an actionable development task, create a GitHub Issue describing the objective, requirements, and acceptance criteria.
+If a discussion results in an actionable development task, create a GitHub Issue describing the objective and requirements.
 
 Do not use GitHub Discussions to track development tasks or replace the issue and pull request workflow.
 
