@@ -92,7 +92,11 @@ The issue template is defined in `.github/ISSUE_TEMPLATE/task.yml`.
 
 ## 6. Pull Requests
 
-Pull requests should target `main`, reference the corresponding issue, and follow the pull request template in `.github/pull_request_template.md`. PR titles must follow Conventional Commits.
+Pull requests should target `main`, reference the corresponding issue, and follow the pull request template in `.github/pull_request_template.md`. PR titles must follow Conventional Commits using the types documented above; optional scopes and breaking-change `!` markers are supported.
+
+The **PR Validation** workflow runs for pull requests targeting `main` when they are opened, edited, updated with new commits, or reopened. It checks the title, development branch format (`<type>/<issue-number>-<short-description>`), a matching closing issue reference (`Closes #N`, `Fixes #N`, or `Resolves #N`), and the Summary, Related Issue, Changes, Testing, and Checklist headings in the description. If validation fails, update the title or source branch, use a closing keyword for the existing related issue, or restore any missing template headings. The heading check does not inspect section content or recognize renamed headings. The Testing section is not evaluated, and checklist items do not need to be checked.
+
+Release Please uses the `release-please--branches--main` source branch. Its PR skips development branch, issue-reference, and template-heading checks, but its title is still validated.
 
 ## 7. Squash merging
 
@@ -100,7 +104,7 @@ We enable **Squash & Merge** for all development PRs. The final squash commit on
 
 ## 8. Release Please
 
-Release Please watches `main`, analyses Conventional Commits, determines the next version, updates the changelog, and creates/updates a release pull request. The release PR is only merged when ready to publish.
+For each application configured for Docker publishing, a Release Please release builds that app's Dockerfile from its release tag and pushes `ghcr.io/<owner>/<repository>/<app>:<version>` and `ghcr.io/<owner>/<repository>/<app>:latest` to GitHub Container Registry.
 
 ## 9. Development principles
 
