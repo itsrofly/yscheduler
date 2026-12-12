@@ -1,0 +1,93 @@
+name: PR Validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+
+permissions:
+  issues: read
+  pull-requests: read
+
+jobs:
+  validate:
+    name: Validate PR conventions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate title
+        uses: amannn/action-semantic-pull-request@v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            style
+            test
+            build
+            ci
+            docs
+            chore
+
+      - name: Validate branch, issue reference, and template sections
+        uses: actions/github-script@v9.0.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const branch = process.env.HEAD_REF;
+            const body = process.env.PR_BODY ?? '';
+            const releasePleaseBranch = 'release-please--branches--main';
+
+            if (branch === releasePleaseBranch) {
+              core.info('Release Please branch detected; development branch, issue, and template checks are skipped.');
+              return;
+            }
+
+            const errors = [];
+            const branchMatch = branch.match(/^(feat|fix|perf|refactor|style|test|build|ci|docs|chore)\/([1-9]\d*)-([a-z0-9]+(?:-[a-z0-9]+)*)$/);
+            let branchIssue;
+
+            if (!branchMatch) {
+              errors.push(`Branch "${branch}" must use <type>/<issue-number>-<short-description>, for example feat/12-user-authentication. Allowed types: feat, fix, perf, refactor, style, test, build, ci, docs, chore.`);
+            } else {
+              branchIssue = branchMatch[2];
+            }
+
+            const closingIssues = [...body.matchAll(/\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#(\d+)\b/gi)].map((match) => match[1]);
+
+            if (branchIssue && !closingIssues.includes(branchIssue)) {
+              errors.push(`Add a closing issue reference such as "Closes #${branchIssue}" to the PR description. The referenced issue number must match the source branch.`);
+            } else if (branchIssue) {
+              const { owner, repo } = context.repo;
+              try {
+                const issue = await github.rest.issues.get({ owner, repo, issue_number: Number(branchIssue) });
+                if (issue.data.pull_request) {
+                  errors.push(`#${branchIssue} is a pull request, not a GitHub Issue. Reference the related issue instead.`);
+                }
+              } catch {
+                errors.push(`Issue #${branchIssue} does not exist in ${owner}/${repo}. Check the issue number in the branch and closing reference.`);
+              }
+            }
+
+            const headings = [...body.matchAll(/^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/gm)]
+              .map((match) => match[1].replace(/[*_`]/g, '').replace(/:$/, '').trim().toLowerCase());
+            const requiredSections = ['summary', 'related issue', 'checklist'];
+            const missingSections = requiredSections.filter((section) => !headings.includes(section));
+
+            if (missingSections.length > 0) {
+              errors.push(`PR description is missing these template headings: ${missingSections.join(', ')}. Add them as Markdown headings (for example, "## Summary").`);
+            }
+
+            if (errors.length > 0) {
+              core.setFailed(errors.join('\n'));
+            }
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}

@@ -2,8 +2,6 @@
 
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
-
 if [[ -f .env ]]; then
     for key in API_TOKEN_KEY JWT_SIGNING_KEY ACTIVE_KEY; do
         if ! grep -Eq "^${key}=.+" .env; then
@@ -28,7 +26,7 @@ cat > .env <<EOF
 API_TOKEN_KEY=${api_token_key}
 JWT_SIGNING_KEY=${jwt_signing_key}
 ACTIVE_KEY=${active_key}
-DECRYPTION_KEYS=${active_key}
+DECRYPTION_KEYS=
 REDIS_URL=redis://redis:6379
 MONGODB_URI=mongodb://mongodb:27017/scheduler
 EOF

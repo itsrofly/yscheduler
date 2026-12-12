@@ -1,0 +1,39 @@
+name: Integration Tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install System Dependencies (with Cache)
+        uses: awalsh128/cache-apt-pkgs-action@v2.0.4
+        with:
+          packages: cmake libclang-dev
+          version: Integration_tests.0.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Generate Environment
+        run: ./scripts/envs.sh
+
+      - name: Start API (with dep)
+        run: ./scripts/tests/start.sh
+
+      - name: Run Tests
+        run: ./scripts/tests/run.sh
+
+      - name: Print Logs & Clean UP
+        if: always()
+        run: ./scripts/tests/log.sh

@@ -1,0 +1,8 @@
+{
+  "plugins": ["cargo-workspace"],
+  "packages": {
+    "apps/api": {
+      "release-type": "rust"
+    }
+  }
+}
