@@ -15,7 +15,7 @@ use bullmq::{
 use crypto::Signing;
 use database::Database;
 use hex;
-use http::{HeaderMap, HeaderValue};
+use http::{HeaderMap, HeaderName, HeaderValue};
 use models::{
     event::{CompletedData, Event, ProcessingData, QueuedData},
     flow::Flow,
@@ -135,27 +135,28 @@ impl Engine {
 
                 let mut headers = HeaderMap::new();
 
-                headers.insert("Message-Id", try_processing!(job_id.parse::<HeaderValue>()));
-                headers.insert("Attempts-Made", attempts_made.into());
-                headers.insert("Retry-Delay", msg.retry.delay.into());
+                if let Some(headers_map) = msg.headers {
+                    try_processing!(insert_map_headers(&mut headers, headers_map));
+                }
+
+                headers.insert(
+                    "Scheduler-Message-Id",
+                    try_processing!(job_id.parse::<HeaderValue>()),
+                );
+                headers.insert("Scheduler-Attempts-Made", attempts_made.into());
+                headers.insert("Scheduler-Retry-Delay", msg.retry.delay.into());
 
                 if let Some(delay) = msg.flow.map(|f| f.period) {
-                    headers.insert("Rate-Delay", delay.into());
+                    headers.insert("Scheduler-Rate-Delay", delay.into());
                 }
 
                 let method = try_processing!(Method::from_bytes(msg.method.as_bytes()));
                 let token = try_processing!(signing.sign_jwt(&msg.url, msg.body.clone()));
 
-                let mut request = reqwest_client
+                let request = reqwest_client
                     .request(method, msg.url.clone())
                     .headers(headers)
                     .bearer_auth(token);
-
-                if let Some(body) = msg.body {
-                    request = request
-                        .header("Content-Type", "application/json")
-                        .body(body);
-                }
 
                 let response = try_processing!(request.send().await);
 
@@ -356,7 +357,7 @@ impl Engine {
 
     pub async fn retry_message(&self, msg: MessageId, force: bool) -> Result<MessageId> {
         let id = ObjectId::parse_str(&msg.id)?;
-        let Some((message, expires_at)) = self.database.find_message_with_decrypt(id).await? else {
+        let Some((message, expires_at)) = self.database.find_decrypted_message(id).await? else {
             return Err(anyhow::anyhow!("Message not found"));
         };
 
@@ -401,4 +402,21 @@ impl Engine {
         processors.clear();
         Ok(())
     }
+}
+
+fn insert_map_headers(headers: &mut HeaderMap, map: HashMap<String, Vec<String>>) -> Result<()> {
+    for (key, values) in map {
+        if key.to_lowercase().starts_with("scheduler-") {
+            continue;
+        }
+
+        let key = HeaderName::from_bytes(key.as_bytes())?;
+
+        for value in values {
+            let value = HeaderValue::from_bytes(value.as_bytes())?;
+            headers.append(key.clone(), value);
+        }
+    }
+
+    Ok(())
 }

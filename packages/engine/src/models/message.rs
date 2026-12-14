@@ -1,6 +1,7 @@
 use super::{flow::Flow, retry::Retry};
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use validator::{Validate, ValidationError};
 
 #[derive(Debug, Validate, Serialize, Deserialize, Clone)]
@@ -10,7 +11,7 @@ pub struct Message {
 
     #[validate(custom(function = "Self::validate_method"))]
     pub method: String,
-
+    pub headers: Option<HashMap<String, Vec<String>>>,
     pub body: Option<String>,
     pub flow: Option<Flow>,
 

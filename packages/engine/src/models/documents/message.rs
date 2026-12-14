@@ -8,6 +8,7 @@ pub struct MessageDocument {
     pub url: String,
     pub method: String,
     pub body: Option<EncryptionData>,
+    pub headers: Option<EncryptionData>,
     pub flow: Option<Flow>,
 
     pub retry: Retry,

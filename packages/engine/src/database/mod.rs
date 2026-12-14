@@ -1,4 +1,7 @@
-use std::time::{Duration, SystemTime};
+use std::{
+    collections::HashMap,
+    time::{Duration, SystemTime},
+};
 
 use crate::{
     crypto::{Encryption, EncryptionConfig},
@@ -8,6 +11,7 @@ use crate::{
         message::Message,
     },
 };
+
 use anyhow::{Result, anyhow};
 use mongodb::{
     Client, Collection, IndexModel,
@@ -136,11 +140,23 @@ impl Database {
             .map(|body| self.encryption.encrypt(body))
             .transpose()?;
 
+        let mut headers = None;
+
+        if let Some(headers_map) = msg.headers {
+            if headers_map.len() > 0 {
+                headers = Some(
+                    self.encryption
+                        .encrypt(serde_json::to_string(&headers_map)?)?,
+                );
+            }
+        }
+
         let result = self
             .collections
             .messages
             .insert_one(MessageDocument {
                 body,
+                headers,
                 url: msg.url,
                 method: msg.method,
                 retry: msg.retry,
@@ -157,7 +173,7 @@ impl Database {
         }
     }
 
-    pub async fn find_message_with_decrypt(
+    pub async fn find_decrypted_message(
         &self,
         message_id: ObjectId,
     ) -> Result<Option<(Message, Option<DateTime>)>> {
@@ -178,11 +194,24 @@ impl Database {
             })
             .transpose()?;
 
+        let mut headers = None;
+
+        if let Some(encrypted_header) = document.headers {
+            headers = Some(serde_json::from_str::<HashMap<String, Vec<String>>>(
+                &self.encryption.decrypt(
+                    encrypted_header.version,
+                    encrypted_header.nonce,
+                    encrypted_header.ciphertext,
+                )?,
+            )?);
+        }
+
         Ok(Some((
             Message {
                 url: document.url,
                 method: document.method,
                 body,
+                headers,
                 flow: document.flow,
                 retry: document.retry,
                 delay: document.delay,
@@ -242,3 +271,6 @@ impl Database {
             .await?)
     }
 }
+
+// Test - use dotenv with MONGODB_URI
+// Test - insert message, and find decrypted message, must match original message fields
