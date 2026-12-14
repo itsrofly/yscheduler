@@ -6,41 +6,57 @@ description: Create a task, feature, bug fix, or maintenance issue.
 # Default label:
 #   task
 
----
-type:
-  description: "Select the type of task"
-  required: true
-  type: choice
-  options:
-    - Feature
-    - Bug Fix
-    - Performance
-    - Refactoring
-    - Testing
-    - Documentation
-    - Styling
-    - Build / Dependencies
-    - CI / Automation
-    - Maintenance
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      description: Select the type of task
+      options:
+        - Feature
+        - Bug Fix
+        - Performance
+        - Refactoring
+        - Testing
+        - Documentation
+        - Styling
+        - Build / Dependencies
+        - CI / Automation
+        - Maintenance
+    validations:
+      required: true
 
-objective:
-  description: "What needs to be accomplished and why?"
-  required: true
-  type: string
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective
+      description: What needs to be accomplished and why?
+      placeholder: Describe the task and its purpose.
+    validations:
+      required: true
 
-requirements:
-  description: |
-    Clear conditions that must be met before the task is considered complete.
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Requirements
+      description: |
+        Clear conditions that must be met before the task is considered complete.
 
-    Example checklist items:
+        Example checklist items:
+        - [ ] Expected behavior is implemented.
+        - [ ] Relevant tests pass.
+        - [ ] Documentation is updated if necessary.
+      placeholder: |
+        - [ ] Requirement 1
+        - [ ] Requirement 2
+        - [ ] Requirement 3
+    validations:
+      required: true
 
-    - [ ] Expected behavior is implemented.
-    - [ ] Relevant tests pass.
-    - [ ] Documentation is updated if necessary.
-  required: true
-  type: string
-
-"additional context":
-  description: "Any relevant technical details, references, screenshots, or links."
-  required: false
-  type: string
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional Context
+      description: Any relevant technical details, references, screenshots, or links.
+    validations:
+      required: false
