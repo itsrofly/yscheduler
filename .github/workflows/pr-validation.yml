@@ -45,7 +45,7 @@ jobs:
             const body = process.env.PR_BODY ?? '';
             const releasePleaseBranch = 'release-please--branches--main';
 
-            if (branch === releasePleaseBranch) {
+            if (branch.startsWith(releasePleaseBranch)) {
               core.info('Release Please branch detected; development branch, issue, and template checks are skipped.');
               return;
             }
