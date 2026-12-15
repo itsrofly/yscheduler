@@ -9,6 +9,7 @@ use axum::{
 };
 use engine::{
     DatabaseConfig, EncryptionConfig, Engine, EngineConfig, EngineOptions, SigningConfig,
+    models::retry::Retry,
 };
 use models::api::ApiState;
 
@@ -45,10 +46,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
         signing_config: SigningConfig {
             key: required_env("JWT_SIGNING_KEY")?,
         },
-        options: Some(EngineOptions {
-            prefix: "scheduler".to_string(),
-            concurrency: 1,
-        }),
+        options: EngineOptions {
+            default_prefix: "scheduler".to_string(),
+            default_concurrency: 1,
+            default_delay: 0,
+            default_retry: Retry {
+                attempts: 3,
+                delay: 5000,
+                strategy: Some("exponential".to_string()),
+            },
+        },
     })
     .await?;
     let state = ApiState {

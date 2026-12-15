@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use validator::{Validate, ValidationError};
 
 #[derive(Debug, Validate, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Message {
     #[validate(url)]
     pub url: String,
@@ -15,8 +16,8 @@ pub struct Message {
     pub body: Option<String>,
     pub flow: Option<Flow>,
 
-    pub retry: Retry,
-    pub delay: u64,
+    pub retry: Option<Retry>,
+    pub delay: Option<u64>,
 }
 
 #[derive(Debug, Validate, Serialize, Deserialize)]

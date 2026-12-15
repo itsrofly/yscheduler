@@ -11,8 +11,8 @@ pub struct MessageDocument {
     pub headers: Option<EncryptionData>,
     pub flow: Option<Flow>,
 
-    pub retry: Retry,
-    pub delay: u64,
+    pub retry: Option<Retry>,
+    pub delay: Option<u64>,
     pub created_at: DateTime,
     pub expires_at: Option<DateTime>,
 }

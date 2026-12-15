@@ -4,12 +4,14 @@ const MessageSchema = z
     .object({
         url: z.url(),
         method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD']),
-        body: z.record(z.string(), z.any()).optional(),
-        flowControl: z
+        body: z.string().optional(),
+        headers: z.record(z.string(), z.array(z.string())).optional(),
+        flow: z
             .object({
                 key: z.string(),
-                rate: z.number(),
-                period: z.number(),
+                rate: z.number().positive(),
+                period: z.number().positive(),
+                concurrency: z.number().nonnegative().optional()
             })
             .strict()
             .optional(),
@@ -20,7 +22,7 @@ const MessageSchema = z
         })
             .strict()
             .optional(),
-        delay: z.number().optional(),
+        delay: z.number().nonnegative().optional(),
     })
     .refine(
         (val) => {

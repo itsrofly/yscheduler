@@ -295,12 +295,12 @@ mod tests {
             ])),
             body: Some("{\"event\":\"created\"}".to_string()),
             flow: None,
-            retry: Retry {
+            retry: Some(Retry {
                 attempts: 3,
                 delay: 1000,
                 strategy: Some("fixed".to_string()),
-            },
-            delay: 0,
+            }),
+            delay: Some(0),
         };
 
         let database = Database::new(DatabaseConfig {
@@ -331,17 +331,24 @@ mod tests {
         assert_eq!(decrypted_message.headers, original_message.headers);
         assert_eq!(decrypted_message.body, original_message.body);
         assert_eq!(
-            decrypted_message.flow.is_some(),
-            original_message.flow.is_some()
+            decrypted_message
+                .flow
+                .as_ref()
+                .map(|flow| (&flow.key, flow.rate, flow.period, flow.concurrency)),
+            original_message
+                .flow
+                .as_ref()
+                .map(|flow| (&flow.key, flow.rate, flow.period, flow.concurrency))
         );
         assert_eq!(
-            decrypted_message.retry.attempts,
-            original_message.retry.attempts
-        );
-        assert_eq!(decrypted_message.retry.delay, original_message.retry.delay);
-        assert_eq!(
-            decrypted_message.retry.strategy,
-            original_message.retry.strategy
+            decrypted_message
+                .retry
+                .as_ref()
+                .map(|retry| (retry.attempts, retry.delay, retry.strategy.as_deref())),
+            original_message
+                .retry
+                .as_ref()
+                .map(|retry| (retry.attempts, retry.delay, retry.strategy.as_deref()))
         );
         assert_eq!(decrypted_message.delay, original_message.delay);
         assert_eq!(expires_at, None);

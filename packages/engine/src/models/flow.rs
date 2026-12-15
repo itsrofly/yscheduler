@@ -7,4 +7,5 @@ pub struct Flow {
     pub key: String,
     pub rate: u64,
     pub period: u64,
+    pub concurrency: Option<usize>,
 }
