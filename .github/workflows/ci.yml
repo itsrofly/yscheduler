@@ -35,12 +35,12 @@ jobs:
       - name: Generate Environment
         run: ./scripts/envs.sh
 
-      - name: Start API (with dep)
-        run: ./scripts/tests/start.sh
+      - name: Start API
+        run: ./scripts/tests/up.sh
 
       - name: Run Tests
         run: ./scripts/tests/run.sh
 
-      - name: Print Logs & Clean UP
+      - name: Logs & Clean UP
         if: always()
-        run: ./scripts/tests/log.sh
+        run: ./scripts/tests/down.sh
