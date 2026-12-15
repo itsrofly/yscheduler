@@ -962,6 +962,7 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "bullmq-official",
+ "dotenvy",
  "hex",
  "http",
  "jwt-simple",

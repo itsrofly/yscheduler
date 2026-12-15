@@ -272,5 +272,85 @@ impl Database {
     }
 }
 
-// Test - use dotenv with MONGODB_URI
-// Test - insert message, and find decrypted message, must match original message fields
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{crypto::Encryption, models::retry::Retry};
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn inserted_message_can_be_found_and_decrypted() {
+        let _ = dotenvy::dotenv();
+        let uri = std::env::var("MONGODB_URI")
+            .expect("MONGODB_URI must be set in the environment or .env file");
+        let original_message = Message {
+            url: "https://example.com/webhook".to_string(),
+            method: "POST".to_string(),
+            headers: Some(HashMap::from([
+                (
+                    "content-type".to_string(),
+                    vec!["application/json".to_string()],
+                ),
+                ("authorization".to_string(), vec!["Token".to_string()]),
+            ])),
+            body: Some("{\"event\":\"created\"}".to_string()),
+            flow: None,
+            retry: Retry {
+                attempts: 3,
+                delay: 1000,
+                strategy: Some("fixed".to_string()),
+            },
+            delay: 0,
+        };
+
+        let database = Database::new(DatabaseConfig {
+            uri,
+            database_name: "yscheduler_test".to_string(),
+            encryption_config: EncryptionConfig {
+                active_key: Encryption::generate_key(),
+                decryption_keys: None,
+            },
+            options: None,
+        })
+        .await
+        .unwrap();
+
+        let message_id = database
+            .insert_message(original_message.clone())
+            .await
+            .unwrap();
+
+        let (decrypted_message, expires_at) = database
+            .find_decrypted_message(message_id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(decrypted_message.url, original_message.url);
+        assert_eq!(decrypted_message.method, original_message.method);
+        assert_eq!(decrypted_message.headers, original_message.headers);
+        assert_eq!(decrypted_message.body, original_message.body);
+        assert_eq!(
+            decrypted_message.flow.is_some(),
+            original_message.flow.is_some()
+        );
+        assert_eq!(
+            decrypted_message.retry.attempts,
+            original_message.retry.attempts
+        );
+        assert_eq!(decrypted_message.retry.delay, original_message.retry.delay);
+        assert_eq!(
+            decrypted_message.retry.strategy,
+            original_message.retry.strategy
+        );
+        assert_eq!(decrypted_message.delay, original_message.delay);
+        assert_eq!(expires_at, None);
+
+        database
+            .collections
+            .messages
+            .delete_one(doc! { "_id": message_id })
+            .await
+            .unwrap();
+    }
+}
