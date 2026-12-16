@@ -181,7 +181,7 @@ impl Engine {
                 );
 
                 headers.insert(
-                    try_processing!(get_header_name("Rate-Delay", &prefix)),
+                    try_processing!(get_header_name("Rate-Period", &prefix)),
                     msg.flow.map_or_default(|f| f.period).into(),
                 );
 
