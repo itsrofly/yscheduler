@@ -284,7 +284,7 @@ describe('Message delivery', () => {
 
   test.concurrent('delivers a message with the SPECIFIED DELAY', async () => {
     const randomPath = Math.random().toString(36).substring(2, 12);
-    const expectedDelay = 4000;
+    const delay = 4000;
 
     let resolveDelivery: () => void = () => { };
     let rejectDelivery: (reason?: unknown) => void = () => { };
@@ -297,13 +297,16 @@ describe('Message delivery', () => {
         const { method, url, headers } = req;
         const parsedUrl = new URL(url!, `http://${req.headers.host}`);
 
-        const deliverTimeInSeconds = Math.round((endTime - startTime) / 1000);
-        const expectedDelayInSeconds = Math.round(expectedDelay / 1000);
+
+        const delayHeader = Number(headers["scheduler-delay"]);
+
+        const deliverTimeS = Math.round((endTime - startTime) / 1000);
+        const delayS = Math.round(delay / 1000);
 
         expect(method).toBe('GET');
         expect(parsedUrl.pathname).toBe('/' + randomPath);
-        expect(Number(headers["scheduler-delay"])).toBe(expectedDelay);
-        expect(deliverTimeInSeconds).toEqual(expectedDelayInSeconds);
+        expect(delayHeader).toBe(delay);
+        expect(deliverTimeS).toBe(delayS);
 
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/plain');
@@ -336,7 +339,7 @@ describe('Message delivery', () => {
       await scheduler.createMessage({
         url: `http://${hostname}:${address.port}/${randomPath}`,
         method: 'GET',
-        delay: expectedDelay
+        delay
       }).then(() => {
         startTime = performance.now();
       });
@@ -350,8 +353,8 @@ describe('Message delivery', () => {
 
   test.concurrent('delivers a message with the SPECIFIED FLOW', async () => {
     const randomPath = Math.random().toString(36).substring(2, 12);
-    const expectedDelay = 2000;
-    const expectedMessages = 3;
+    const period = 2000;
+    const messages = 3;
 
     let sent = 0;
     let startTime: number;
@@ -362,21 +365,25 @@ describe('Message delivery', () => {
       try {
         const endTime = performance.now();
 
-        const { method, url } = req;
+        const { method, url, headers } = req;
         const parsedUrl = new URL(url!, `http://${req.headers.host}`);
 
-        const deliverTimeInSeconds = Math.round((endTime - startTime) / 1000);
-        const expectedRateDelayInSeconds = Math.round(expectedDelay * sent++ / 1000);
+        const rateDelayHeader = Number(headers["scheduler-rate-delay"]);
+
+        const deliverTimeS = Math.round((endTime - startTime) / 1000);
+        const delayS = Math.round(period * sent++ / 1000);
 
         expect(method).toBe('GET');
         expect(parsedUrl.pathname).toBe('/' + randomPath);
-        expect(deliverTimeInSeconds).toEqual(expectedRateDelayInSeconds);
+        expect(rateDelayHeader).toBe(period);
+        expect(deliverTimeS).toBe(delayS);
+
 
         res.statusCode = 200;
         res.setHeader('Content-Type', 'text/plain');
         res.setHeader('Connection', 'close');
 
-        if (sent === expectedMessages) {
+        if (sent === messages) {
           res.once('finish', resolveDelivery);
         }
         res.end('It Works!');
@@ -403,15 +410,16 @@ describe('Message delivery', () => {
     });
 
     try {
-      Promise.all(Array.from({ length: expectedMessages }, () => {
+      Promise.all(Array.from({ length: messages }, () => {
         scheduler.createMessage({
           url: `http://${hostname}:${address.port}/${randomPath}`,
           method: 'GET',
           flow: {
             key: "one-by-one",
             rate: 1,
-            period: expectedDelay,
-            concurrency: 1
+            concurrency: 1,
+            period,
+
           }
         })
       })).then(() => {
