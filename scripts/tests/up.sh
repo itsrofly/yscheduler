@@ -4,5 +4,5 @@ set -euo pipefail
 
 bash ./scripts/envs.sh
 
-docker compose -p integration -f docker-compose.test.yml up \
+docker compose -p integration-tests --profile tests up \
   -d --build --wait --wait-timeout 60 api

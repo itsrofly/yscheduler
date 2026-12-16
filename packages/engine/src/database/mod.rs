@@ -1,4 +1,7 @@
-use std::time::{Duration, SystemTime};
+use std::{
+    collections::HashMap,
+    time::{Duration, SystemTime},
+};
 
 use crate::{
     crypto::{Encryption, EncryptionConfig},
@@ -8,6 +11,7 @@ use crate::{
         message::Message,
     },
 };
+
 use anyhow::{Result, anyhow};
 use mongodb::{
     Client, Collection, IndexModel,
@@ -136,11 +140,23 @@ impl Database {
             .map(|body| self.encryption.encrypt(body))
             .transpose()?;
 
+        let mut headers = None;
+
+        if let Some(headers_map) = msg.headers {
+            if headers_map.len() > 0 {
+                headers = Some(
+                    self.encryption
+                        .encrypt(serde_json::to_string(&headers_map)?)?,
+                );
+            }
+        }
+
         let result = self
             .collections
             .messages
             .insert_one(MessageDocument {
                 body,
+                headers,
                 url: msg.url,
                 method: msg.method,
                 retry: msg.retry,
@@ -157,7 +173,7 @@ impl Database {
         }
     }
 
-    pub async fn find_message_with_decrypt(
+    pub async fn find_decrypted_message(
         &self,
         message_id: ObjectId,
     ) -> Result<Option<(Message, Option<DateTime>)>> {
@@ -178,11 +194,24 @@ impl Database {
             })
             .transpose()?;
 
+        let mut headers = None;
+
+        if let Some(encrypted_header) = document.headers {
+            headers = Some(serde_json::from_str::<HashMap<String, Vec<String>>>(
+                &self.encryption.decrypt(
+                    encrypted_header.version,
+                    encrypted_header.nonce,
+                    encrypted_header.ciphertext,
+                )?,
+            )?);
+        }
+
         Ok(Some((
             Message {
                 url: document.url,
                 method: document.method,
                 body,
+                headers,
                 flow: document.flow,
                 retry: document.retry,
                 delay: document.delay,
@@ -240,5 +269,95 @@ impl Database {
             .find_one(filter)
             .sort(doc! { "occurred_at": -1 })
             .await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{crypto::Encryption, models::retry::Retry};
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn inserted_message_can_be_found_and_decrypted() {
+        let _ = dotenvy::dotenv();
+        let uri = std::env::var("MONGODB_URI")
+            .expect("MONGODB_URI must be set in the environment or .env file");
+        let original_message = Message {
+            url: "https://example.com/webhook".to_string(),
+            method: "POST".to_string(),
+            headers: Some(HashMap::from([
+                (
+                    "content-type".to_string(),
+                    vec!["application/json".to_string()],
+                ),
+                ("authorization".to_string(), vec!["Token".to_string()]),
+            ])),
+            body: Some("{\"event\":\"created\"}".to_string()),
+            flow: None,
+            retry: Some(Retry {
+                attempts: 3,
+                delay: 1000,
+                strategy: Some("fixed".to_string()),
+            }),
+            delay: Some(0),
+        };
+
+        let database = Database::new(DatabaseConfig {
+            uri,
+            database_name: "yscheduler_test".to_string(),
+            encryption_config: EncryptionConfig {
+                active_key: Encryption::generate_key(),
+                decryption_keys: None,
+            },
+            options: None,
+        })
+        .await
+        .unwrap();
+
+        let message_id = database
+            .insert_message(original_message.clone())
+            .await
+            .unwrap();
+
+        let (decrypted_message, expires_at) = database
+            .find_decrypted_message(message_id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(decrypted_message.url, original_message.url);
+        assert_eq!(decrypted_message.method, original_message.method);
+        assert_eq!(decrypted_message.headers, original_message.headers);
+        assert_eq!(decrypted_message.body, original_message.body);
+        assert_eq!(
+            decrypted_message
+                .flow
+                .as_ref()
+                .map(|flow| (&flow.key, flow.rate, flow.period, flow.concurrency)),
+            original_message
+                .flow
+                .as_ref()
+                .map(|flow| (&flow.key, flow.rate, flow.period, flow.concurrency))
+        );
+        assert_eq!(
+            decrypted_message
+                .retry
+                .as_ref()
+                .map(|retry| (retry.attempts, retry.delay, retry.strategy.as_deref())),
+            original_message
+                .retry
+                .as_ref()
+                .map(|retry| (retry.attempts, retry.delay, retry.strategy.as_deref()))
+        );
+        assert_eq!(decrypted_message.delay, original_message.delay);
+        assert_eq!(expires_at, None);
+
+        database
+            .collections
+            .messages
+            .delete_one(doc! { "_id": message_id })
+            .await
+            .unwrap();
     }
 }

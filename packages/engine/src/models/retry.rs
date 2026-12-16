@@ -13,10 +13,6 @@ pub struct Retry {
 }
 
 impl Retry {
-    pub fn get_attempts(&self) -> u32 {
-        self.attempts.clone()
-    }
-
     pub fn get_backoff(&self) -> BackoffStrategy {
         let default_strategy = "fixed".to_string();
         let strategy = self.strategy.clone().unwrap_or(default_strategy);

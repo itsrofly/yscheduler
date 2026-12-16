@@ -1,6 +1,7 @@
 services:
   api:
     image: yscheduler/api
+    profiles: [apps, tests]
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -12,6 +13,7 @@ services:
     ports:
       - 3000:3000
     environment:
+      RUST_LOG: INFO
       REDIS_URL: redis://redis:6379
       MONGODB_URI: mongodb://mongodb:27017/yscheduler
       API_TOKEN_KEY: ${API_TOKEN_KEY:?Run scripts/up.sh to generate local keys}
@@ -19,14 +21,30 @@ services:
       ACTIVE_KEY: ${ACTIVE_KEY:?Run scripts/up.sh to generate local keys}
       DECRYPTION_KEYS: ${DECRYPTION_KEYS}
 
+
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/v1/health"]
       interval: 10s
       timeout: 3s
       retries: 5
 
+  tests:
+    image: yscheduler/tests
+    profiles: [tests]
+    build:
+      context: .
+      dockerfile: tests/Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      HOSTNAME: tests
+      API_URL: http://api:3000
+      API_TOKEN_KEY: ${API_TOKEN_KEY:?}
+
   redis:
     image: redis:7-alpine
+    profiles: [db, apps, tests]
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -39,6 +57,7 @@ services:
 
   mongodb:
     image: mongo:8
+    profiles: [db, apps, tests]
     ports:
       - "127.0.0.1:27017:27017"
     volumes:

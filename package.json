@@ -6,6 +6,7 @@
     },
     "private": true,
     "scripts": {
+        "dev": "APP_ENV=development RUST_LOG=DEBUG cargo run -p api",
         "gen:encryption": "cargo run -p engine --bin gen_encryption_key",
         "gen:signing": "cargo run -p engine --bin gen_signing_key",
         "test": "yarn workspace @yscheduler/testing run test",

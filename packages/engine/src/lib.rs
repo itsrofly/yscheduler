@@ -15,17 +15,19 @@ use bullmq::{
 use crypto::Signing;
 use database::Database;
 use hex;
-use http::{HeaderMap, HeaderValue};
+use http::{HeaderMap, HeaderName, HeaderValue};
 use models::{
     event::{CompletedData, Event, ProcessingData, QueuedData},
     flow::Flow,
     message::{Message, MessageId},
     processor::{Processor, ProcessorState},
+    retry::Retry,
 };
 use mongodb::bson::oid::ObjectId;
 use reqwest::{Client, Method};
 
 use sha2::{Digest, Sha256};
+use std::cmp;
 use std::sync::Arc;
 use std::{collections::HashMap, time::Duration};
 use tokio::sync::Mutex;
@@ -33,16 +35,18 @@ use validator::Validate;
 
 use crate::models::event::FailedData;
 
+pub struct EngineOptions {
+    pub default_prefix: String,
+    pub default_concurrency: usize,
+    pub default_retry: Retry,
+    pub default_delay: u64,
+}
+
 pub struct EngineConfig {
     pub redis_url: String,
     pub database_config: DatabaseConfig,
     pub signing_config: SigningConfig,
-    pub options: Option<EngineOptions>,
-}
-
-pub struct EngineOptions {
-    pub prefix: String,
-    pub concurrency: usize,
+    pub options: EngineOptions,
 }
 
 pub struct Engine {
@@ -65,10 +69,7 @@ impl Engine {
                 url: config.redis_url,
                 ..Default::default()
             },
-            options: config.options.unwrap_or(EngineOptions {
-                prefix: "scheduler".to_string(),
-                concurrency: 1,
-            }),
+            options: config.options,
         })
     }
 
@@ -77,7 +78,7 @@ impl Engine {
             name,
             QueueOptions {
                 connection: self.redis_connection.clone(),
-                prefix: self.options.prefix.clone(),
+                prefix: self.options.default_prefix.clone(),
                 ..Default::default()
             },
         )
@@ -88,20 +89,25 @@ impl Engine {
         let reqwest_client = self.reqwest_client.clone();
         let database = self.database.clone();
         let signing = self.signing.clone();
+        let prefix = self.options.default_prefix.clone();
 
         let processor: ProcessorFn = Arc::new(move |job, _token| {
             let reqwest_client = reqwest_client.clone();
             let signing = signing.clone();
             let database = database.clone();
+            let prefix = prefix.clone();
 
             Box::pin(async move {
-                let msg: Message = serde_json::from_value(job.data().clone())?;
                 let job_id = job.id();
-                let attempts_limit = msg.retry.attempts;
+                let job_options = job.opts();
+                let attempts_limit = job_options.attempts.unwrap_or_default();
                 let attempts_made = job.attempts_made();
                 let attempt = attempts_made + 1;
+
                 let message_id = ObjectId::parse_str(job_id)
                     .map_err(|e| bullmq::Error::ProcessingError(e.to_string()))?;
+
+                let msg: Message = serde_json::from_value(job.data().clone())?;
 
                 let handle_error = async |reason: String| {
                     let _ = database
@@ -135,27 +141,70 @@ impl Engine {
 
                 let mut headers = HeaderMap::new();
 
-                headers.insert("Message-Id", try_processing!(job_id.parse::<HeaderValue>()));
-                headers.insert("Attempts-Made", attempts_made.into());
-                headers.insert("Retry-Delay", msg.retry.delay.into());
-
-                if let Some(delay) = msg.flow.map(|f| f.period) {
-                    headers.insert("Rate-Delay", delay.into());
+                if let Some(headers_map) = msg.headers {
+                    try_processing!(insert_map_headers(&mut headers, headers_map, &prefix));
                 }
+
+                headers.insert(
+                    try_processing!(get_header_name("Message-Id", &prefix)),
+                    try_processing!(job_id.parse::<HeaderValue>()),
+                );
+
+                headers.insert(
+                    try_processing!(get_header_name("Attempts-Made", &prefix)),
+                    attempts_made.into(),
+                );
+
+                headers.insert(
+                    try_processing!(get_header_name("Delay", &prefix)),
+                    msg.delay.unwrap_or_default().into(),
+                );
+
+                let attempts_made = try_processing!(i32::try_from(attempts_made));
+                headers.insert(
+                    try_processing!(get_header_name("Retry-Delay", &prefix)),
+                    msg.retry
+                        .map_or_default(|r| {
+                            if attempts_made - 1 < 0 {
+                                return 0;
+                            };
+
+                            match r.strategy.unwrap_or("fixed".to_string()).as_str() {
+                                "exponential" => {
+                                    u64::pow(2, cmp::max(attempts_made - 1, 0) as u32)
+                                        * r.delay as u64
+                                }
+                                _ => r.delay,
+                            }
+                        })
+                        .into(),
+                );
+
+                headers.insert(
+                    try_processing!(get_header_name("Rate-Period", &prefix)),
+                    msg.flow.map_or_default(|f| f.period).into(),
+                );
+
+                let token = format!(
+                    "Bearer {}",
+                    try_processing!(signing.sign_jwt(&msg.url, msg.body.clone()))
+                );
+
+                headers.insert(
+                    try_processing!(get_header_name("Authorization", &prefix)),
+                    try_processing!(token.parse::<HeaderValue>()),
+                );
 
                 let method = try_processing!(Method::from_bytes(msg.method.as_bytes()));
-                let token = try_processing!(signing.sign_jwt(&msg.url, msg.body.clone()));
 
-                let mut request = reqwest_client
+                let request = reqwest_client
                     .request(method, msg.url.clone())
-                    .headers(headers)
-                    .bearer_auth(token);
+                    .headers(headers);
 
-                if let Some(body) = msg.body {
-                    request = request
-                        .header("Content-Type", "application/json")
-                        .body(body);
-                }
+                let request = match msg.body {
+                    Some(body) => request.body(body),
+                    None => request,
+                };
 
                 let response = try_processing!(request.send().await);
 
@@ -188,8 +237,11 @@ impl Engine {
             processor,
             WorkerOptions {
                 connection: self.redis_connection.clone(),
-                prefix: self.options.prefix.clone(),
-                concurrency: self.options.concurrency,
+                prefix: self.options.default_prefix.clone(),
+                concurrency: match flow {
+                    Some(f) => f.concurrency.unwrap_or(self.options.default_concurrency),
+                    None => self.options.default_concurrency,
+                },
                 limiter: match flow {
                     Some(f) => Some(RateLimiterOptions {
                         max: f.rate,
@@ -203,7 +255,7 @@ impl Engine {
         .await?)
     }
 
-    async fn create_job(&self, id: ObjectId, msg: Message, retry: bool) -> Result<()> {
+    async fn create_job(&self, id: ObjectId, msg: Message, manual_retry: bool) -> Result<()> {
         let flow_str = match msg.flow.clone() {
             Some(f) => serde_json::to_string(&f),
             None => Ok("default".to_string()),
@@ -253,20 +305,27 @@ impl Engine {
                 continue 'retry;
             }
 
+            let retry = msg
+                .retry
+                .clone()
+                .unwrap_or(self.options.default_retry.clone());
+
+            let delay = Duration::from_millis(msg.delay.unwrap_or(self.options.default_delay));
+
             processor
                 .queue
                 .add("message", &msg)
                 .job_id(id.to_string())
-                .delay(Duration::from_millis(msg.delay))
-                .attempts(msg.retry.get_attempts())
-                .backoff(msg.retry.get_backoff())
+                .delay(delay)
+                .attempts(retry.attempts.clone())
+                .backoff(retry.get_backoff())
                 .remove_on_complete(RemoveOnFinish::Bool(true))
                 .remove_on_fail(RemoveOnFinish::Bool(true))
                 .await?;
 
             *state = ProcessorState::Open;
 
-            if retry {
+            if manual_retry {
                 self.database
                     .insert_event(id, Event::Retry(QueuedData { queue_name }))
                     .await?;
@@ -356,7 +415,7 @@ impl Engine {
 
     pub async fn retry_message(&self, msg: MessageId, force: bool) -> Result<MessageId> {
         let id = ObjectId::parse_str(&msg.id)?;
-        let Some((message, expires_at)) = self.database.find_message_with_decrypt(id).await? else {
+        let Some((message, expires_at)) = self.database.find_decrypted_message(id).await? else {
             return Err(anyhow::anyhow!("Message not found"));
         };
 
@@ -401,4 +460,33 @@ impl Engine {
         processors.clear();
         Ok(())
     }
+}
+
+fn insert_map_headers(
+    headers: &mut HeaderMap,
+    map: HashMap<String, Vec<String>>,
+    prefix: &String,
+) -> Result<()> {
+    for (key, values) in map {
+        if key
+            .to_lowercase()
+            .starts_with(&(prefix.to_lowercase() + "-"))
+        {
+            continue;
+        }
+
+        let key = HeaderName::from_bytes(key.as_bytes())?;
+
+        for value in values {
+            let value = HeaderValue::from_bytes(value.as_bytes())?;
+            headers.append(key.clone(), value);
+        }
+    }
+
+    Ok(())
+}
+
+fn get_header_name(name: &'static str, prefix: &String) -> Result<HeaderName> {
+    let value = prefix.to_lowercase() + "-" + &name.to_lowercase();
+    Ok(HeaderName::from_bytes(value.as_bytes())?)
 }

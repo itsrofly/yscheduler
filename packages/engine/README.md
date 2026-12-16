@@ -14,38 +14,6 @@ Worker concurrency is configured by the server.
 - `models`: Message, retry, flow-control, event, and persistence data types.
 - `bin`: Commands for generating encryption and signing keys.
 
-## Defaults
-
-Unless overridden through `EngineOptions`, the engine uses:
-
-| Option | Default |
-| --- | --- |
-| Queue prefix | `scheduler` |
-| Delivery delay | `0` ms |
-| Retry attempts | `3` |
-| Retry delay | `5000` ms |
-| Retry strategy without a message-specific retry policy | Exponential |
-| Retry strategy when a message supplies retry settings but no strategy | Fixed |
-
-Message-specific delay, attempts, retry delay, and strategy take precedence
-over these defaults. Supported retry strategies are `fixed` and `exponential`.
-A flow can set a rate (`rate` jobs per `period` milliseconds). The flow
-settings determine the worker queue. Worker concurrency is set through
-`EngineOptions` by the server; clients cannot set it in a message request.
-
-Messages require a valid destination URL and one of `GET`, `POST`, `PUT`,
-`PATCH`, `DELETE`, `OPTIONS`, or `HEAD`. A delivery request includes a
-short-lived bearer JWT, `Message-Id`, `Attempts-Made`, and `Retry-Delay`
-headers; `Rate-Delay` is included for flow-controlled messages. Non-success
-HTTP responses are treated as failed attempts.
-
-## Local services
-
-The root Docker Compose configuration publishes Redis at
-`localhost:6379` and MongoDB at `localhost:27017` for local development tools.
-The API container connects to those services by their Compose names:
-`redis:6379` and `mongodb:27017`.
-
 ## Key generation
 
 Generate keys from the workspace root:
