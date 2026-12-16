@@ -10,11 +10,11 @@ export default class Scheduler {
     private schedulerToken: string;
 
     constructor(
-        schedulerUrl: string | undefined = process.env.SCHEDULER_URL,
-        schedulerToken: string | undefined = process.env.SCHEDULER_TOKEN_KEY,
+        schedulerUrl: string | undefined = process.env.API_URL,
+        schedulerToken: string | undefined = process.env.API_TOKEN_KEY,
     ) {
         if (!schedulerUrl || !schedulerToken) {
-            throw new Error('SCHEDULER_URL and SCHEDULER_TOKEN_KEY must be provided');
+            throw new Error('API_URL and API_TOKEN_KEY must be provided');
         }
         this.schedulerUrl = schedulerUrl;
         this.schedulerToken = schedulerToken;
