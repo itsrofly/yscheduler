@@ -7,6 +7,7 @@ use axum::{
     middleware::{self},
     routing::{delete, get, post},
 };
+
 use engine::{
     DatabaseConfig, EncryptionConfig, Engine, EngineConfig, EngineOptions, SigningConfig,
     models::retry::Retry,
@@ -15,7 +16,12 @@ use models::api::ApiState;
 
 use std::{error::Error, sync::Arc};
 
-use utils::{optional_env, required_env};
+use tracing::info;
+
+use utils::{
+    env::{optional_env, required_env},
+    trace::trace_layer,
+};
 
 use endpoints::{
     health::health,
@@ -58,10 +64,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
         },
     })
     .await?;
+
     let state = ApiState {
         api_token: Arc::from(api_token),
         engine: Arc::new(engine),
     };
+
+    let trace_layer = trace_layer("RUST_LOG");
 
     let protected_routes = Router::new()
         .route("/api/v1/messages", post(create_message))
@@ -72,10 +81,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .route("/api/v1/health", get(health))
         .route("/api/v1/.well-known/jwks.json", get(jwks))
         .merge(protected_routes)
+        .layer(trace_layer)
         .with_state(state.clone());
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
-    eprintln!("Server is running at http://0.0.0.0:3000");
+    info!("Server is running at http://0.0.0.0:3000");
     let serve_result = axum::serve(listener, app).await;
     state.engine.close().await?;
     serve_result?;
