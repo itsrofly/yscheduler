@@ -39,8 +39,8 @@ services:
         condition: service_healthy
     environment:
       HOSTNAME: tests
-      SCHEDULER_URL: http://api:3000
-      SCHEDULER_TOKEN_KEY: ${API_TOKEN_KEY:?}
+      API_URL: http://api:3000
+      API_TOKEN_KEY: ${API_TOKEN_KEY:?}
 
   redis:
     image: redis:7-alpine
