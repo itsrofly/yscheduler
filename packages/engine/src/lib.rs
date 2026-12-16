@@ -27,6 +27,7 @@ use mongodb::bson::oid::ObjectId;
 use reqwest::{Client, Method};
 
 use sha2::{Digest, Sha256};
+use std::cmp;
 use std::sync::Arc;
 use std::{collections::HashMap, time::Duration};
 use tokio::sync::Mutex;
@@ -159,10 +160,24 @@ impl Engine {
                     msg.delay.unwrap_or_default().into(),
                 );
 
-                // Needs fix, depends on the backoff strategy
+                let attempts_made = try_processing!(i32::try_from(attempts_made));
                 headers.insert(
                     try_processing!(get_header_name("Retry-Delay", &prefix)),
-                    msg.retry.map_or_default(|r| r.delay).into(),
+                    msg.retry
+                        .map_or_default(|r| {
+                            if attempts_made - 1 < 0 {
+                                return 0;
+                            };
+
+                            match r.strategy.unwrap_or("fixed".to_string()).as_str() {
+                                "exponential" => {
+                                    u64::pow(2, cmp::max(attempts_made - 1, 0) as u32)
+                                        * r.delay as u64
+                                }
+                                _ => r.delay,
+                            }
+                        })
+                        .into(),
                 );
 
                 headers.insert(
