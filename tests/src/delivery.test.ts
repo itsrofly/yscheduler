@@ -374,14 +374,14 @@ describe("Message delivery", () => {
         const { method, url, headers } = req;
         const parsedUrl = new URL(url!, `http://${req.headers.host}`);
 
-        const rateDelayHeader = Number(headers["scheduler-rate-delay"]);
+        const ratePeriodHeader = Number(headers["scheduler-rate-period"]);
 
         const deliverTime = endTime - startTime;
         const minDeliverTime = period * sent++;
 
         expect(method).toBe("GET");
         expect(parsedUrl.pathname).toBe("/" + randomPath);
-        expect(rateDelayHeader).toBe(period);
+        expect(ratePeriodHeader).toBe(period);
         expect(deliverTime).toBeGreaterThanOrEqual(minDeliverTime);
 
         res.statusCode = 200;
@@ -513,6 +513,90 @@ describe("Message delivery", () => {
             attempts,
             delay,
             strategy: "exponential",
+          },
+        })
+        .then(() => {
+          startTime = performance.now();
+        });
+      await delivery;
+    } finally {
+      if (server.listening) {
+        server.close();
+      }
+    }
+  });
+
+  test.concurrent("delivers a message with FIXED RETRY", async () => {
+    const randomPath = Math.random().toString(36).substring(2, 12);
+    const attempts = 4;
+    const delay = 1000;
+
+    let attemptsMade = 0;
+    let startTime: number;
+    let resolveDelivery: () => void = () => { };
+    let rejectDelivery: (reason?: unknown) => void = () => { };
+
+    const server = createServer((req, res) => {
+      try {
+        const endTime = performance.now();
+        const { method, url, headers } = req;
+        const parsedUrl = new URL(url!, `http://${req.headers.host}`);
+
+        const attemptsMadeHeader = Number(headers["scheduler-attempts-made"]);
+        const retryDelayHeader = Number(headers["scheduler-retry-delay"]);
+
+        const deliverTime = endTime - startTime;
+        const minDeliverTime = attemptsMade * delay;
+
+        expect(method).toBe("GET");
+        expect(parsedUrl.pathname).toBe("/" + randomPath);
+        expect(attemptsMadeHeader).toBe(attemptsMade);
+        expect(retryDelayHeader).toBe(attemptsMade ? delay : 0);
+        expect(deliverTime).toBeGreaterThanOrEqual(minDeliverTime);
+
+        if (++attemptsMade === attempts) {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "text/plain");
+          res.setHeader("Connection", "close");
+          res.once("finish", resolveDelivery);
+          res.end("It Works!");
+        } else {
+          res.statusCode = 500;
+          res.setHeader("Content-Type", "text/plain");
+          res.setHeader("Connection", "close");
+          res.end("Intentional failure!");
+        }
+      } catch (error) {
+        res.statusCode = 500;
+        res.end();
+        rejectDelivery(error);
+      }
+    });
+
+    server.listen(0, "0.0.0.0");
+    await once(server, "listening");
+
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      server.close();
+      throw new Error("Unable to determine the delivery test server port");
+    }
+
+    const delivery = new Promise<void>((resolve, reject) => {
+      resolveDelivery = resolve;
+      rejectDelivery = reject;
+      server.once("error", reject);
+    });
+
+    try {
+      await scheduler
+        .createMessage({
+          url: `http://${hostname}:${address.port}/${randomPath}`,
+          method: "GET",
+          retry: {
+            attempts,
+            delay,
+            strategy: "fixed"
           },
         })
         .then(() => {
