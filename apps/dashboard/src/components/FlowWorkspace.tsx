@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import {
   Activity,
   ArrowDown,
@@ -7,33 +6,44 @@ import {
   ListFilter,
   RefreshCw,
 } from "lucide-react";
-import type { MessageStatus, ScheduledMessage } from "../types";
-import {
-  getLatestMessageStatus,
-  getQueueName,
-  relativeTime,
-} from "../utils/message";
-import { Empty, IconButton, MessageRow, formatFlowName } from "./shared";
+import { FLOW_SUGGESTION_FIELDS, type FlowSummary, type MessageStatus, type ScheduledMessage } from "../types";
+import { useGetSuggestions } from "../services/useGetSuggestions";
+import { useDebouncedValue } from "../utils/use-debounced-value";
+import { relativeTime } from "../utils/message";
+import { Empty, IconButton, LoadMoreSentinel, MessageRow, formatFlowName } from "./shared";
 import { Dropdown } from "./Dropdown";
 import type { DateSort } from "./types";
 import {
   getActiveQueryToken,
-  matchesQueryExpression,
+  parseFieldToken,
+  quoteQueryValue,
   queryOperatorSuggestions,
-  type QuerySuggestion,
 } from "../query";
 import { QueryInput } from "./QueryInput";
 
 type Props = {
-  messages: ScheduledMessage[];
-  flows: string[];
+  /** Flow list for the current search, one page at a time. */
+  flows: FlowSummary[];
+  /** Flows matching the search across all pages. */
+  flowsTotal: number;
+  hasMoreFlows: boolean;
+  loadingMoreFlows: boolean;
+  onLoadMoreFlows: () => void;
   activeFlow?: string;
+  /** Summary of the selected flow from GET flows/{queueName}; independent of the list page. */
+  activeSummary?: FlowSummary;
   flowMessages: ScheduledMessage[];
+  /** Messages in this flow matching the status filter, across all pages. */
+  flowMessagesTotal: number;
+  hasMoreFlowMessages: boolean;
+  loadingMoreFlowMessages: boolean;
+  onLoadMoreFlowMessages: () => void;
   selectedId: string;
   flowSearch: string;
   setFlowSearch: (value: string) => void;
   flowStatus: MessageStatus | "all";
   setFlowStatus: (value: MessageStatus | "all") => void;
+  onResetFilters: () => void;
   sortBy: DateSort;
   setSortBy: (value: DateSort) => void;
   sortNewest: boolean;
@@ -46,15 +56,24 @@ type Props = {
 };
 
 export function FlowWorkspace({
-  messages,
   flows,
+  flowsTotal,
+  flowMessagesTotal,
+  hasMoreFlows,
+  loadingMoreFlows,
+  onLoadMoreFlows,
   activeFlow,
+  activeSummary,
   flowMessages,
+  hasMoreFlowMessages,
+  loadingMoreFlowMessages,
+  onLoadMoreFlowMessages,
   selectedId,
   flowSearch,
   setFlowSearch,
   flowStatus,
   setFlowStatus,
+  onResetFilters,
   sortBy,
   setSortBy,
   sortNewest,
@@ -65,50 +84,19 @@ export function FlowWorkspace({
   updatedAt,
   flash,
 }: Props) {
-  const orderedMessages = useMemo(
-    () =>
-      flowMessages
-        .filter(
-          (message) =>
-            flowStatus === "all" ||
-            getLatestMessageStatus(message) === flowStatus,
-        )
-        .sort((a, b) => compareMessages(a, b, sortBy, sortNewest)),
-    [flowMessages, flowStatus, sortBy, sortNewest],
-  );
-
-  const flowKeys = Array.from(
-    new Set(
-      messages
-        .map((message) => message.flow?.key)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  );
-  const rates = Array.from(
-    new Set(
-      messages
-        .map((message) => message.flow?.rate)
-        .filter((value): value is number => value !== undefined),
-    ),
-  ).sort((a, b) => a - b);
-  const periods = Array.from(
-    new Set(
-      messages
-        .map((message) => message.flow?.period)
-        .filter((value): value is number => value !== undefined),
-    ),
-  ).sort((a, b) => a - b);
-  const activeToken = getActiveQueryToken(flowSearch);
-  const flowSuggestions = activeToken
+  const flowToken = getActiveQueryToken(flowSearch);
+  // Values come from the flows service. `flow.key` is accepted as an alias of `key`.
+  const valueTarget = parseFieldToken(useDebouncedValue(flowToken, 200));
+  const valueField = valueTarget ? { field: valueTarget.field.replace(/^flow\./, ""), prefix: valueTarget.prefix } : null;
+  const serviceField = valueField && (FLOW_SUGGESTION_FIELDS as readonly string[]).includes(valueField.field) ? valueField.field : null;
+  const { values: flowValues } = useGetSuggestions("flows", serviceField, valueField?.prefix ?? "");
+  const flowSuggestions = flowToken
     ? [
         {
-          label: "FLOW SUGGESTIONS",
-          suggestions: getFlowSuggestions(
-            activeToken,
-            flowKeys,
-            rates,
-            periods,
-          ),
+          label: valueField ? "VALUES" : "FLOW SUGGESTIONS",
+          suggestions: valueField
+            ? flowValues.map((value) => ({ value: `${valueField.field}:${quoteQueryValue(value)}`, label: valueField.field, kind: "value" as const }))
+            : ["key", "rate", "period"].filter((name) => name.includes(flowToken.toLowerCase())).map((name) => ({ value: `${name}:`, label: name === "key" ? "string" : "number", kind: "field" as const })),
         },
         { label: "OPERATORS", suggestions: queryOperatorSuggestions },
       ]
@@ -137,7 +125,7 @@ export function FlowWorkspace({
           <button
             type="button"
             className="px-0.5 py-1 text-[10px] text-(--muted) hover:text-(--text)"
-            onClick={() => setFlowSearch("")}
+            onClick={onResetFilters}
           >
             Reset filters
           </button>
@@ -167,7 +155,7 @@ export function FlowWorkspace({
               <h2 className="flex items-center gap-1.75 font-display text-[13px] font-semibold">
                 Flows
                 <span className="grid h-4.25 min-w-4.75 place-items-center rounded border border-(--line) px-1 font-mono text-[9px] font-normal leading-none text-(--muted)">
-                  {flows.length}
+                  {flowsTotal}
                 </span>
               </h2>
               <p className="mt-1 text-[9px] text-(--muted)">
@@ -176,28 +164,33 @@ export function FlowWorkspace({
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 max-[620px]:grid max-[620px]:grid-cols-2">
-            {flows
-              .filter((queueName) => {
-                const flow = messages.find(
-                  (message) => getQueueName(message) === queueName,
-                )?.flow;
-                return matchesQueryExpression(flowSearch, (term) =>
-                  matchesFlowTerm(term, queueName, flow),
-                );
-              })
-              .map((queueName) => (
-                <FlowRow
-                  key={queueName}
-                  queueName={queueName}
-                  messages={messages.filter(
-                    (message) =>
-                      message.flow !== null &&
-                      getQueueName(message) === queueName,
-                  )}
-                  active={activeFlow === queueName}
-                  onSelect={() => onSelectFlow(queueName)}
-                />
-              ))}
+            {flows.map((flow) => (
+              <FlowRow
+                key={flow.queueName}
+                flow={flow}
+                active={activeFlow === flow.queueName}
+                onSelect={() => onSelectFlow(flow.queueName)}
+              />
+            ))}
+            {flows.length === 0 && (
+              <Empty
+                icon={<Activity size={22} />}
+                title="No flows found"
+                detail="Change the flow search to see other flows."
+              />
+            )}
+            {loadingMoreFlows && (
+              <p className="col-span-full px-2 py-2 text-[9px] text-(--muted)">
+                Loading more flows…
+              </p>
+            )}
+            <LoadMoreSentinel
+              enabled={hasMoreFlows && !loadingMoreFlows}
+              onVisible={onLoadMoreFlows}
+            />
+          </div>
+          <div className="flex min-h-9.25 items-center justify-between gap-2 border-t border-softline px-3 text-[9px] text-(--muted)">
+            <span>Showing {flows.length} of {flowsTotal} flows</span>
           </div>
         </section>
         <section className="min-h-0 min-w-0 overflow-y-auto p-4.25 max-[620px]:min-h-105 max-[620px]:overflow-visible max-[620px]:px-3 max-[620px]:py-3.5">
@@ -207,7 +200,7 @@ export function FlowWorkspace({
                 FLOW
               </span>
               <h2 className="mt-1.25 flex min-w-0 items-center gap-0 font-display text-[17px] font-semibold text-(--text) max-[620px]:text-sm">
-                <span className="shrink-0">{flowMessages[0]?.flow?.key}:</span>
+                <span className="shrink-0">{activeSummary?.flow.key}:</span>
                 <button
                   type="button"
                   className="max-w-[min(24rem,calc(100vw-12rem))] truncate text-left font-display text-inherit hover:text-accent"
@@ -225,31 +218,25 @@ export function FlowWorkspace({
             </div>
           </div>
           <div className="mt-4.75 grid grid-cols-4 gap-2 border-y border-softline py-3">
-            <FlowStat label="Messages" value={flowMessages.length} />
+            <FlowStat label="Messages" value={activeSummary?.messages ?? 0} />
             <FlowStat
               label="Queued"
               value={
-                flowMessages.filter(
-                  (message) => getLatestMessageStatus(message) === "queued",
-                ).length
+                activeSummary?.queued ?? 0
               }
               tone="text-warning"
             />
             <FlowStat
               label="Completed"
               value={
-                flowMessages.filter(
-                  (message) => getLatestMessageStatus(message) === "completed",
-                ).length
+                activeSummary?.completed ?? 0
               }
               tone="text-success"
             />
             <FlowStat
               label="Failed"
               value={
-                flowMessages.filter(
-                  (message) => getLatestMessageStatus(message) === "failed",
-                ).length
+                activeSummary?.failed ?? 0
               }
               tone="text-danger"
             />
@@ -258,19 +245,19 @@ export function FlowWorkspace({
             <div>
               <span className="block text-[9px] text-(--muted)">Key</span>
               <code className="font-mono text-[10px] text-(--string)">
-                {flowMessages[0]?.flow?.key}
+                {activeSummary?.flow.key}
               </code>
             </div>
             <div>
               <span className="block text-[9px] text-(--muted)">Rate</span>
               <b className="text-[10px] text-(--text)">
-                {flowMessages[0]?.flow?.rate} messages
+                {activeSummary?.flow.rate} messages
               </b>
             </div>
             <div>
               <span className="block text-[9px] text-(--muted)">Period</span>
               <b className="text-[10px] text-(--text)">
-                {flowMessages[0]?.flow?.period} ms
+                {activeSummary?.flow.period} ms
               </b>
             </div>
           </div>
@@ -327,7 +314,7 @@ export function FlowWorkspace({
             </div>
           </div>
           <div className="overflow-hidden rounded border border-softline">
-            {orderedMessages.map((message) => (
+            {flowMessages.map((message) => (
               <MessageRow
                 key={message.id}
                 message={message}
@@ -335,7 +322,7 @@ export function FlowWorkspace({
                 onClick={() => onSelectMessage(message.id)}
               />
             ))}
-            {orderedMessages.length === 0 && (
+            {flowMessages.length === 0 && (
               <Empty
                 icon={<Activity size={22} />}
                 title="No messages in this status"
@@ -343,9 +330,18 @@ export function FlowWorkspace({
               />
             )}
           </div>
-          <div className="mt-2 flex min-h-9.25 items-center justify-between border-t border-softline px-1 text-[9px] text-(--muted)">
+          {loadingMoreFlowMessages && (
+            <p className="mt-2 px-1 text-[9px] text-(--muted)">
+              Loading more messages…
+            </p>
+          )}
+          <LoadMoreSentinel
+            enabled={hasMoreFlowMessages && !loadingMoreFlowMessages}
+            onVisible={onLoadMoreFlowMessages}
+          />
+          <div className="mt-2 flex min-h-9.25 items-center justify-between gap-2 border-t border-softline px-1 text-[9px] text-(--muted)">
             <span>
-              Showing {orderedMessages.length} of {flowMessages.length} messages
+              Showing {flowMessages.length} of {flowMessagesTotal} messages
             </span>
           </div>
         </section>
@@ -355,22 +351,15 @@ export function FlowWorkspace({
 }
 
 function FlowRow({
-  queueName,
-  messages,
+  flow,
   active,
   onSelect,
 }: {
-  queueName: string;
-  messages: ScheduledMessage[];
+  flow: FlowSummary;
   active: boolean;
   onSelect: () => void;
 }) {
-  const queued = messages.filter(
-    (message) => getLatestMessageStatus(message) === "queued",
-  ).length;
-  const failed = messages.filter(
-    (message) => getLatestMessageStatus(message) === "failed",
-  ).length;
+  const { queued, failed } = flow;
   return (
     <button
       className={`flex min-h-14 w-full items-center gap-2.25 rounded p-2 text-left hover:bg-(--hover) max-[620px]:gap-1.5 max-[620px]:p-1.5 ${active ? "bg-(--selected)" : "bg-transparent"}`}
@@ -381,10 +370,10 @@ function FlowRow({
       </span>
       <span className="grid min-w-0 flex-1 gap-1">
         <b className="overflow-hidden text-ellipsis whitespace-nowrap font-mono text-[9px] font-normal text-(--text) max-[620px]:text-[8px]">
-          {formatFlowName(messages[0]?.flow, queueName)}
+          {formatFlowName(flow.flow, flow.queueName)}
         </b>
         <small className="text-[9px] text-(--muted)">
-          {messages.length} messages · {queued} queued
+          {flow.messages} messages · {queued} queued
         </small>
       </span>
       {failed > 0 && (
@@ -416,99 +405,5 @@ function FlowStat({
         {value}
       </b>
     </div>
-  );
-}
-
-function compareMessages(
-  a: ScheduledMessage,
-  b: ScheduledMessage,
-  by: DateSort,
-  newest: boolean,
-) {
-  const latest = (message: ScheduledMessage) =>
-    message.events.reduce(
-      (value, event) => Math.max(value, new Date(event.occurredAt).getTime()),
-      0,
-    );
-  const aTime = by === "created" ? new Date(a.createdAt).getTime() : latest(a);
-  const bTime = by === "created" ? new Date(b.createdAt).getTime() : latest(b);
-  return newest ? bTime - aTime : aTime - bTime;
-}
-
-function matchesFlowTerm(
-  term: string,
-  queueName: string,
-  flow: ScheduledMessage["flow"] | undefined,
-) {
-  const separator = term.indexOf(":");
-  if (separator < 0)
-    return `${flow?.key ?? ""} ${queueName} ${flow?.rate ?? ""} ${flow?.period ?? ""}`
-      .toLowerCase()
-      .includes(term.toLowerCase());
-  const key = term.slice(0, separator).toLowerCase();
-  const value = term.slice(separator + 1).toLowerCase();
-  if (!value) return false;
-  if (key === "key" || key === "flow.key")
-    return (flow?.key ?? "").toLowerCase().includes(value);
-  if (key === "rate" || key === "flow.rate")
-    return String(flow?.rate ?? "").includes(value);
-  if (key === "period" || key === "flow.period")
-    return String(flow?.period ?? "").includes(value);
-  return false;
-}
-
-function getFlowSuggestions(
-  token: string,
-  keys: string[],
-  rates: number[],
-  periods: number[],
-): QuerySuggestion[] {
-  const separator = token.indexOf(":");
-  const fields = [
-    {
-      name: "key",
-      aliases: ["flow.key"],
-      values: keys.map((value) => ({ value, label: "key" })),
-    },
-    {
-      name: "rate",
-      aliases: ["flow.rate"],
-      values: rates.map((value) => ({ value: String(value), label: "rate" })),
-    },
-    {
-      name: "period",
-      aliases: ["flow.period"],
-      values: periods.map((value) => ({
-        value: String(value),
-        label: "period",
-      })),
-    },
-  ];
-  if (separator < 0) {
-    return fields
-      .filter(
-        (field) =>
-          field.name.includes(token.toLowerCase()) ||
-          field.aliases.some((alias) => alias.includes(token.toLowerCase())),
-      )
-      .map((field) => ({
-        value: `${field.name}:`,
-        label: field.name,
-        kind: "field",
-      }));
-  }
-  const name = token.slice(0, separator).toLowerCase();
-  const valuePrefix = token.slice(separator + 1).toLowerCase();
-  const field = fields.find(
-    (candidate) => candidate.name === name || candidate.aliases.includes(name),
-  );
-  return (
-    field?.values
-      .filter((item) => item.value.toLowerCase().includes(valuePrefix))
-      .map((item) => ({
-        value: `${name}:${item.value}`,
-        label: item.label,
-        kind: "value",
-      })) ?? []
   );
 }

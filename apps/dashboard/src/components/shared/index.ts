@@ -6,3 +6,6 @@ export { MessageRow, formatFlowName } from './message-row';
 export { ActionButton } from './action-button';
 export { Empty } from './empty';
 export { Toast } from './toast';
+export { NumberField } from './number-field';
+export { Combobox } from './combobox';
+export { LoadMoreSentinel } from './load-more-sentinel';

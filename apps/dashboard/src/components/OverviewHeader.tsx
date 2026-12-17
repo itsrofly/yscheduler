@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Activity, CircleAlert, Layers3, Send, X } from "lucide-react";
 import type { MessageStatus } from "../types";
 import type { Page } from "./types";
@@ -17,6 +18,8 @@ type Props = {
   onEventTypeClick: (
     eventType: "all" | "completed" | "failed" | "cancelled",
   ) => void;
+  /** Rendered between the metric cards and the Messages/Flows tabs. */
+  afterMetrics?: ReactNode;
 };
 
 export function OverviewHeader({
@@ -31,6 +34,7 @@ export function OverviewHeader({
   setPeriodStart,
   setPeriodEnd,
   onEventTypeClick,
+  afterMetrics,
 }: Props) {
   return (
     <>
@@ -102,6 +106,7 @@ export function OverviewHeader({
           onClick={() => onEventTypeClick("completed")}
         />
       </div>
+      {afterMetrics && <div className="mb-5">{afterMetrics}</div>}
       <div
         className="mt-1 flex h-10.75 gap-5 border-b border-softline"
         role="tablist"

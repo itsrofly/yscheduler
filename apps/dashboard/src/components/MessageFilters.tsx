@@ -3,11 +3,15 @@ import { Clock3, ListFilter, RefreshCw } from "lucide-react";
 import {
   applyQuerySuggestion,
   getActiveQueryToken,
+  parseFieldToken,
+  quoteQueryValue,
   queryOperatorSuggestions,
   type QuerySuggestion,
 } from "../query";
 import { QueryInput } from "./QueryInput";
-import type { ScheduledMessage } from "../types";
+import { MESSAGE_SUGGESTION_FIELDS } from "../types";
+import { useGetSuggestions } from "../services/useGetSuggestions";
+import { useDebouncedValue } from "../utils/use-debounced-value";
 
 type QueryField = { name: string; type: string; examples?: string[] };
 
@@ -31,44 +35,32 @@ const fields: QueryField[] = [
     ],
   },
   { name: "_id", type: "ObjectId" },
-  {
-    name: "url",
-    type: "string",
-    examples: ["https://api.acme.io/hooks/orders"],
-  },
+  { name: "url", type: "string" },
   { name: "method", type: "enum", examples: ["GET", "POST", "PUT"] },
-  { name: "body.version", type: "string", examples: ["v1"] },
-  { name: "flow.key", type: "string", examples: ["orders"] },
-  { name: "flow.rate", type: "number", examples: ["10"] },
-  { name: "flow.period", type: "number", examples: ["1000"] },
-  { name: "retry.attempts", type: "number", examples: ["3"] },
-  { name: "retry.delay", type: "number", examples: ["5000"] },
+  { name: "body.version", type: "string" },
+  { name: "headers.version", type: "string" },
+  { name: "flow.key", type: "string" },
+  { name: "flow.rate", type: "number" },
+  { name: "flow.period", type: "number" },
+  { name: "retry.attempts", type: "number" },
+  { name: "retry.delay", type: "number" },
   { name: "retry.strategy", type: "enum", examples: ["fixed", "exponential"] },
-  { name: "delay", type: "number", examples: ["0"] },
+  { name: "delay", type: "number" },
   { name: "created_at", type: "date" },
   { name: "expires_at", type: "date" },
   { name: "events_at", type: "date" },
   { name: "events.data.queue_name", type: "array<string>" },
-  { name: "events.data.attempt", type: "array<number>", examples: ["1"] },
-  {
-    name: "events.data.remaining_attempts",
-    type: "array<number>",
-    examples: ["0"],
-  },
-  { name: "events.data.reason", type: "array<string>", examples: ["timeout"] },
-  { name: "events.data.status", type: "array<string>", examples: ["200 OK"] },
-  {
-    name: "events.data.response",
-    type: "array<string>",
-    examples: ["received"],
-  },
+  { name: "events.data.attempt", type: "array<number>" },
+  { name: "events.data.remaining_attempts", type: "array<number>" },
+  { name: "events.data.reason", type: "array<string>" },
+  { name: "events.data.status", type: "array<string>" },
+  { name: "events.data.response", type: "array<string>" },
 ];
 
 type Props = {
   query: string;
   setQuery: (query: string) => void;
   queryHistory: string[];
-  messages: ScheduledMessage[];
   onRunQuery: () => void;
   onReset: () => void;
   onRefresh: () => void;
@@ -78,7 +70,6 @@ export function MessageFilters({
   query,
   setQuery,
   queryHistory,
-  messages,
   onRunQuery,
   onReset,
   onRefresh,
@@ -91,31 +82,27 @@ export function MessageFilters({
       isDateField(field) &&
       activeToken.toLowerCase().startsWith(`${field.name}:`),
   );
-  const queueNames = Array.from(
-    new Set(
-      messages.flatMap((message) =>
-        message.events.flatMap((event) =>
-          event.type === "queued" || event.type === "retry"
-            ? [event.data.queue_name]
-            : [],
-        ),
-      ),
-    ),
-  );
-  const messageIds = messages.map((message) => message.id);
-  const fieldSuggestions = getFieldSuggestions(
-    activeToken,
-    queueNames,
-    messageIds,
-  );
+  // Values come from the service, debounced so typing does not send a request per key.
+  const valueTarget = parseFieldToken(useDebouncedValue(activeToken, 200));
+  const valueField = valueTarget && valueTarget.field.length > 0 ? valueTarget : null;
+  const fixedValues = valueField ? fields.find((field) => field.name === valueField.field)?.examples : undefined;
+  const serviceField = valueField && !fixedValues && (MESSAGE_SUGGESTION_FIELDS as readonly string[]).includes(valueField.field)
+    ? valueField.field
+    : null;
+  const { values: serviceValues } = useGetSuggestions("messages", serviceField, valueField?.prefix ?? "");
+  const valueSuggestions: QuerySuggestion[] = valueField
+    ? (fixedValues ?? serviceValues)
+        .filter((value) => (fixedValues ? value.toLowerCase().includes(valueField.prefix.toLowerCase()) : true))
+        .map((value) => ({ value: `${valueField.field}:${quoteQueryValue(value)}`, label: valueField.field, kind: "value" as const }))
+    : [];
   const suggestions: { label: string; suggestions: QuerySuggestion[] }[] =
     activeToken
       ? activeDateField
         ? []
         : [
             {
-              label: "FIELD SUGGESTIONS",
-              suggestions: activeDateField ? [] : fieldSuggestions,
+              label: parseFieldToken(activeToken) ? "VALUES" : "FIELD SUGGESTIONS",
+              suggestions: parseFieldToken(activeToken) ? valueSuggestions : getFieldNameSuggestions(activeToken),
             },
             { label: "OPERATORS", suggestions: queryOperatorSuggestions },
           ]
@@ -264,34 +251,10 @@ function DateRangeEditor({
   );
 }
 
-function getFieldSuggestions(
-  query: string,
-  queueNames: string[],
-  messageIds: string[],
-): QuerySuggestion[] {
-  const [fieldName, ...valueParts] = query.toLowerCase().split(":");
-  const valuePrefix = valueParts.join(":");
-  return fields.flatMap<QuerySuggestion>((field) => {
-    if (valueParts.length === 0)
-      return field.name.includes(fieldName)
-        ? [{ value: `${field.name}:`, label: field.type, kind: "field" }]
-        : [];
-    if (field.name !== fieldName || isDateField(field)) return [];
-    const examples =
-      field.name === "events.data.queue_name"
-        ? queueNames
-        : field.name === "_id"
-          ? messageIds
-          : (field.examples ?? []);
-    const values = examples.filter((example) =>
-      example.toLowerCase().includes(valuePrefix),
-    );
-    return values.map((example) => ({
-      value: `${field.name}:${example}`,
-      label: "value",
-      kind: "value",
-    }));
-  });
+function getFieldNameSuggestions(token: string): QuerySuggestion[] {
+  return fields
+    .filter((field) => field.name.includes(token.toLowerCase()))
+    .map((field) => ({ value: `${field.name}:`, label: field.type, kind: "field" as const }));
 }
 
 function isDateField(field: QueryField) {

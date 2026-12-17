@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ChevronDown, Plus, Trash2, X } from "lucide-react";
 import type { CreateMessageRequest } from "../types";
 import { Dropdown } from "./Dropdown";
+import { Combobox, NumberField } from "./shared";
 
 export type NewMessageDraft = CreateMessageRequest;
 
@@ -23,6 +24,34 @@ const commonHeaders = [
   "X-API-Key",
   "X-Request-ID",
 ];
+// Keys are lower-case header names.
+const headerValueSuggestions: Record<string, string[]> = {
+  accept: ["application/json", "application/xml", "text/plain", "*/*"],
+  authorization: ["Bearer "],
+  "content-type": [
+    "application/json",
+    "application/xml",
+    "application/x-www-form-urlencoded",
+    "text/plain",
+  ],
+};
+
+type HeaderRow = { key: string; value: string };
+
+function isHttpUrl(value: string) {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function numberError(label: string, value: string, min: number) {
+  if (value.trim() === "" || Number(value) < min)
+    return `${label} must be at least ${min}`;
+  return "";
+}
 
 export function NewMessageDialog({
   onClose,
@@ -38,7 +67,7 @@ export function NewMessageDialog({
   const [url, setUrl] = useState("");
   const [method, setMethod] = useState<(typeof methods)[number]>("POST");
   const [body, setBody] = useState("");
-  const [headers, setHeaders] = useState<{ key: string; value: string }[]>([
+  const [headers, setHeaders] = useState<HeaderRow[]>([
     { key: "Content-Type", value: "application/json" },
   ]);
   const [flowKey, setFlowKey] = useState("");
@@ -52,9 +81,27 @@ export function NewMessageDialog({
   const [delay, setDelay] = useState("0");
   const [error, setError] = useState("");
 
+  const updateHeader = (index: number, patch: Partial<HeaderRow>) =>
+    setHeaders((current) =>
+      current.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...patch } : item,
+      ),
+    );
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError("");
+    const validationError = !isHttpUrl(url.trim())
+      ? "Enter a valid http or https URL"
+      : ([
+          numberError("Delay", delay, 0),
+          numberError("Attempts", attempts, 1),
+          numberError("Retry delay", retryDelay, 0),
+          flowKey.trim() ? numberError("Rate", rate, 1) : "",
+          flowKey.trim() ? numberError("Period", period, 1) : "",
+        ].find(Boolean) ?? "");
+    setError(validationError);
+    if (validationError) return;
+
     const requestHeaders = headers.reduce<Record<string, string[]>>(
       (result, header) => {
         const key = header.key.trim();
@@ -70,7 +117,7 @@ export function NewMessageDialog({
       {},
     );
     onCreate({
-      url,
+      url: url.trim(),
       method,
       body: body || undefined,
       headers: Object.keys(requestHeaders).length ? requestHeaders : undefined,
@@ -127,13 +174,14 @@ export function NewMessageDialog({
             <X size={17} />
           </button>
         </header>
-        <form className="mt-4 grid gap-4" onSubmit={submit}>
+        <form className="mt-4 grid gap-4" noValidate onSubmit={submit}>
           <div className="grid grid-cols-[1fr_100px_100px] gap-3 max-[520px]:grid-cols-1">
             <label className="grid gap-1.5 text-[10px] text-(--muted)">
               URL
               <input
-                type="url"
-                required
+                type="text"
+                inputMode="url"
+                autoComplete="off"
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
                 placeholder="https://example.com/webhook"
@@ -152,12 +200,11 @@ export function NewMessageDialog({
             </label>
             <label className="grid gap-1.5 text-[10px] text-(--muted)">
               Delay (ms)
-              <input
-                type="number"
-                min="0"
+              <NumberField
+                label="Delay (ms)"
                 value={delay}
-                onChange={(event) => setDelay(event.target.value)}
-                className="h-9 w-full rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none focus:border-(--accent)"
+                onChange={setDelay}
+                min={0}
               />
             </label>
           </div>
@@ -200,37 +247,25 @@ export function NewMessageDialog({
                     key={index}
                     className="grid grid-cols-[1fr_1.4fr_28px] gap-2"
                   >
-                    <input
-                      aria-label={`Header name ${index + 1}`}
-                      list="common-message-headers"
+                    <Combobox
+                      label={`Header name ${index + 1}`}
                       value={header.key}
-                      onChange={(event) =>
-                        setHeaders((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index
-                              ? { ...item, key: event.target.value }
-                              : item,
-                          ),
-                        )
-                      }
+                      options={commonHeaders}
                       placeholder="Authorization"
-                      className="h-8 min-w-0 rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none focus:border-(--accent)"
+                      onChange={(key) => updateHeader(index, { key })}
                     />
-                    <input
-                      aria-label={`Header values ${index + 1}, comma-separated`}
+                    <Combobox
+                      label={`Header values ${index + 1}, comma-separated`}
                       value={header.value}
-                      onChange={(event) =>
-                        setHeaders((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index
-                              ? { ...item, value: event.target.value }
-                              : item,
-                          ),
-                        )
+                      options={
+                        headerValueSuggestions[
+                          header.key.trim().toLowerCase()
+                        ] ?? []
                       }
+                      separator=","
                       placeholder="value 1, value 2"
                       title="Separate multiple values with commas"
-                      className="h-8 min-w-0 rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none focus:border-(--accent)"
+                      onChange={(value) => updateHeader(index, { value })}
                     />
                     <button
                       type="button"
@@ -249,11 +284,6 @@ export function NewMessageDialog({
                 ))}
               </div>
             )}
-            <datalist id="common-message-headers">
-              {commonHeaders.map((header) => (
-                <option key={header} value={header} />
-              ))}
-            </datalist>
           </section>
           <details className="group border-t border-(--line) pt-3">
             <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-semibold [&::-webkit-details-marker]:hidden">
@@ -265,7 +295,7 @@ export function NewMessageDialog({
             </summary>
             <div className="mt-3 grid grid-cols-4 gap-2 max-[520px]:grid-cols-2">
               <label className="grid gap-1 text-[9px] text-(--muted)">
-                Key (optional)
+                Key
                 <input
                   value={flowKey}
                   onChange={(event) => setFlowKey(event.target.value)}
@@ -275,36 +305,33 @@ export function NewMessageDialog({
               </label>
               <label className="grid gap-1 text-[9px] text-(--muted)">
                 Rate
-                <input
-                  type="number"
-                  min="1"
+                <NumberField
+                  label="Rate"
                   value={rate}
-                  onChange={(event) => setRate(event.target.value)}
+                  onChange={setRate}
+                  min={1}
                   disabled={!flowKey.trim()}
-                  className="h-8 rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none disabled:border-softline disabled:bg-panel disabled:text-faint"
                 />
               </label>
               <label className="grid gap-1 text-[9px] text-(--muted)">
                 Period (ms)
-                <input
-                  type="number"
-                  min="1"
+                <NumberField
+                  label="Period (ms)"
                   value={period}
-                  onChange={(event) => setPeriod(event.target.value)}
+                  onChange={setPeriod}
+                  min={1}
                   disabled={!flowKey.trim()}
-                  className="h-8 rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none disabled:border-softline disabled:bg-panel disabled:text-faint"
                 />
               </label>
               <label className="grid gap-1 text-[9px] text-(--muted)">
                 Concurrency (optional)
-                <input
-                  type="number"
-                  min="0"
+                <NumberField
+                  label="Concurrency"
                   value={concurrency}
-                  onChange={(event) => setConcurrency(event.target.value)}
+                  onChange={setConcurrency}
+                  min={0}
+                  placeholder="Default"
                   disabled={!flowKey.trim()}
-                  placeholder="Unlimited"
-                  className="h-8 rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none disabled:border-softline disabled:bg-panel disabled:text-faint"
                 />
               </label>
             </div>
@@ -320,22 +347,20 @@ export function NewMessageDialog({
             <div className="mt-3 grid grid-cols-3 gap-2 max-[520px]:grid-cols-2">
               <label className="grid gap-1 text-[9px] text-(--muted)">
                 Attempts
-                <input
-                  type="number"
-                  min="1"
+                <NumberField
+                  label="Attempts"
                   value={attempts}
-                  onChange={(event) => setAttempts(event.target.value)}
-                  className="h-8 rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none"
+                  onChange={setAttempts}
+                  min={1}
                 />
               </label>
               <label className="grid gap-1 text-[9px] text-(--muted)">
-                Retry delay (ms)
-                <input
-                  type="number"
-                  min="0"
+                Delay (ms)
+                <NumberField
+                  label="Retry delay (ms)"
                   value={retryDelay}
-                  onChange={(event) => setRetryDelay(event.target.value)}
-                  className="h-8 rounded border border-(--line) bg-(--input) px-2 text-[10px] text-(--text) outline-none"
+                  onChange={setRetryDelay}
+                  min={0}
                 />
               </label>
               <label className="grid gap-1 text-[9px] text-(--muted)">

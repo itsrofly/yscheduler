@@ -1,15 +1,14 @@
-import type { MessageEvent, MessageStatus, ScheduledMessage } from '../types';
+import type { MessageEventType, MessageStatus, ScheduledMessage } from '../types';
 
-export const getQueueName = (message: ScheduledMessage) => [...message.events].reverse()
-    .find((event): event is Extract<MessageEvent, { type: 'queued' | 'retry' }> => event.type === 'queued' || event.type === 'retry')?.data.queue_name;
+export const getQueueName = (message: ScheduledMessage) => message.queueName;
 
+/** Status implied by the newest event. The list payload carries only that event, never the full history. */
 export function getLatestMessageStatus(message: ScheduledMessage): MessageStatus {
-    const latestEvent = message.events.reduce<MessageEvent | undefined>((latest, event) => {
-        if (!latest || new Date(event.occurredAt).getTime() > new Date(latest.occurredAt).getTime()) return event;
-        return latest;
-    }, undefined);
-    if (!latestEvent) return message.status;
-    switch (latestEvent.type) {
+    return eventStatus(message.latestEvent.type);
+}
+
+export function eventStatus(type: MessageEventType): MessageStatus {
+    switch (type) {
         case 'queued':
         case 'retry': return 'queued';
         case 'processing': return 'processing';

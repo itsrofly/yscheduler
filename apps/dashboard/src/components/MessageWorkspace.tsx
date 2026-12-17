@@ -17,7 +17,12 @@ import {
   Search,
   X,
 } from "lucide-react";
-import type { MessageEvent, MessageStatus, ScheduledMessage } from "../types";
+import type {
+  EncryptedData,
+  MessageEvent,
+  MessageStatus,
+  ScheduledMessage,
+} from "../types";
 import {
   fullTime,
   getLatestMessageStatus,
@@ -29,14 +34,35 @@ import {
   ActionButton,
   Empty,
   IconButton,
+  LoadMoreSentinel,
   MessageRow,
   StatusPill,
 } from "./shared";
 import type { DateSort, ViewMode } from "./types";
 
+/** Event history of the selected message, as shown in the detail panel. */
+export type MessageHistoryView = {
+  events: MessageEvent[];
+  /** Events matching the history direction across all pages. */
+  total: number;
+  loading: boolean;
+  loadingMore: boolean;
+  hasMore: boolean;
+  error?: string;
+  /** Direction of the history: newest first (default) or oldest first. */
+  newest: boolean;
+  onToggleNewest: () => void;
+  onRefresh: () => void;
+  onLoadMore: () => void;
+};
+
 type Props = {
   visibleMessages: ScheduledMessage[];
-  messagesCount: number;
+  /** Messages matching the current filters across all pages. */
+  total: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
   loading: boolean;
   error?: string;
   selected?: ScheduledMessage;
@@ -49,8 +75,7 @@ type Props = {
   flash: (message: string) => void;
   onRetry: (id: string) => void;
   onCancel: (id: string) => void;
-  onRefreshHistory: (id: string) => void;
-  historyLoading: boolean;
+  history: MessageHistoryView;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
   updatedAt: string;
@@ -58,7 +83,10 @@ type Props = {
 
 export function MessageWorkspace({
   visibleMessages,
-  messagesCount,
+  total,
+  hasMore,
+  loadingMore,
+  onLoadMore,
   loading,
   error,
   selected,
@@ -71,8 +99,7 @@ export function MessageWorkspace({
   flash,
   onRetry,
   onCancel,
-  onRefreshHistory,
-  historyLoading,
+  history,
   viewMode,
   setViewMode,
   updatedAt,
@@ -85,7 +112,7 @@ export function MessageWorkspace({
             <h2 className="flex items-center gap-1.75 font-display text-[13px] font-semibold">
               Messages
               <span className="grid h-4.25 min-w-4.75 place-items-center rounded border border-(--line) px-1 font-mono text-[9px] font-normal leading-none text-(--muted)">
-                {visibleMessages.length}
+                {total}
               </span>
             </h2>
             <p className="mt-1 text-[9px] text-(--muted)">
@@ -132,23 +159,34 @@ export function MessageWorkspace({
               detail="Try changing your query or filters."
             />
           ) : (
-            visibleMessages.map((message) => (
-              <MessageRow
-                key={message.id}
-                message={message}
-                active={message.id === selectedId}
-                onClick={() => onSelect(message.id)}
+            <>
+              {visibleMessages.map((message) => (
+                <MessageRow
+                  key={message.id}
+                  message={message}
+                  active={message.id === selectedId}
+                  onClick={() => onSelect(message.id)}
+                />
+              ))}
+              {loadingMore && (
+                <p className="col-span-full px-3 py-2 text-[9px] text-(--muted)">
+                  Loading more messages…
+                </p>
+              )}
+              <LoadMoreSentinel
+                enabled={hasMore && !loadingMore && !error}
+                onVisible={onLoadMore}
               />
-            ))
+            </>
           )}
         </div>
-        <div className="flex min-h-9.25 items-center justify-between border-t border-softline px-3 text-[9px] text-(--muted)">
+        <div className="flex min-h-9.25 items-center justify-between gap-2 border-t border-softline px-3 text-[9px] text-(--muted)">
           <span>
             {loading
               ? "Loading messages"
               : error
                 ? "Messages unavailable"
-                : `Showing ${visibleMessages.length} of ${messagesCount} messages`}
+                : `Showing ${visibleMessages.length} of ${total} messages`}
           </span>
         </div>
       </section>
@@ -157,8 +195,7 @@ export function MessageWorkspace({
         flash={flash}
         onRetry={onRetry}
         onCancel={onCancel}
-        onRefreshHistory={onRefreshHistory}
-        historyLoading={historyLoading}
+        history={history}
         viewMode={viewMode}
         setViewMode={setViewMode}
       />
@@ -171,8 +208,7 @@ function MessageDetail({
   flash,
   onRetry,
   onCancel,
-  onRefreshHistory,
-  historyLoading,
+  history,
   viewMode,
   setViewMode,
 }: {
@@ -180,8 +216,7 @@ function MessageDetail({
   flash: (message: string) => void;
   onRetry: (id: string) => void;
   onCancel: (id: string) => void;
-  onRefreshHistory: (id: string) => void;
-  historyLoading: boolean;
+  history: MessageHistoryView;
   viewMode: ViewMode;
   setViewMode: (mode: ViewMode) => void;
 }) {
@@ -265,24 +300,30 @@ function MessageDetail({
               <h3 className="text-[11px] font-semibold text-(--text)">
                 History
               </h3>
+              <span className="text-[9px] text-(--muted)">
+                {history.newest ? "Newest first" : "Oldest first"}
+              </span>
               <span className="flex-1" />
               <IconButton
                 compact
+                title={history.newest ? "Newest first" : "Oldest first"}
+                onClick={history.onToggleNewest}
+              >
+                {history.newest ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+              </IconButton>
+              <IconButton
+                compact
                 title="Refresh event history"
-                disabled={historyLoading}
-                onClick={() => onRefreshHistory(message.id)}
+                disabled={history.loading}
+                onClick={history.onRefresh}
               >
                 <RefreshCw
                   size={14}
-                  className={historyLoading ? "animate-spin" : undefined}
+                  className={history.loading ? "animate-spin" : undefined}
                 />
               </IconButton>
             </div>
-            <EventHistory
-              key={message.id}
-              events={message.events}
-              onCopy={flash}
-            />
+            <EventHistory key={message.id} history={history} onCopy={flash} />
           </div>
         </>
       ) : (
@@ -297,25 +338,27 @@ function MessageDetail({
 }
 
 function EventHistory({
-  events,
+  history,
   onCopy,
 }: {
-  events: MessageEvent[];
+  history: MessageHistoryView;
   onCopy: (message: string) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const orderedEvents = [...events].sort(
-    (a, b) =>
-      new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime(),
-  );
+  const { events, total, loading, error, hasMore, loadingMore, onLoadMore } = history;
+
+  if (error && events.length === 0)
+    return <p className="mt-3 text-[10px] text-(--danger)">{error}</p>;
+  if (loading && events.length === 0)
+    return <p className="mt-3 text-[10px] text-(--muted)">Loading history…</p>;
 
   return (
     <div className="mt-2.5 ml-px">
-      {orderedEvents.map((event, index) => (
+      {events.map((event, index) => (
         <TimelineEvent
           key={event.id}
           event={event}
-          last={index === orderedEvents.length - 1}
+          last={index === events.length - 1 && !hasMore}
           expanded={expandedId === event.id}
           onToggle={() =>
             setExpandedId((current) => (current === event.id ? null : event.id))
@@ -323,6 +366,16 @@ function EventHistory({
           onCopy={onCopy}
         />
       ))}
+      {loadingMore && (
+        <p className="px-1 py-2 text-[9px] text-(--muted)">Loading more events…</p>
+      )}
+      <LoadMoreSentinel
+        enabled={hasMore && !loadingMore && !error}
+        onVisible={onLoadMore}
+      />
+      <div className="mt-2 flex min-h-9.25 items-center justify-between gap-2 px-1 text-[9px] text-(--muted)">
+        <span>{error ? error : `Showing ${events.length} of ${total} events`}</span>
+      </div>
     </div>
   );
 }
@@ -602,6 +655,7 @@ function PayloadView({
       url: message.url,
       method: message.method,
       body: message.body,
+      headers: message.headers,
       flow: message.flow,
       retry: message.retry,
       delay: message.delay,
@@ -656,28 +710,52 @@ function PayloadView({
         </CopyableValue>
       </PayloadLine>
       <PayloadDetails name="body" value={message.body} onCopy={onCopy}>
-        {message.body &&
-          Object.entries(message.body).map(([key, value]) => (
-            <PayloadLine key={key} name={key}>
-              <PayloadValue
-                field={`body.${key}`}
-                value={value}
-                onCopy={onCopy}
-              />
-            </PayloadLine>
-          ))}
+        {message.body && (
+          <EncryptedEntries name="body" value={message.body} onCopy={onCopy} />
+        )}
+      </PayloadDetails>
+      <PayloadDetails name="headers" value={message.headers} onCopy={onCopy}>
+        {message.headers && (
+          <EncryptedEntries
+            name="headers"
+            value={message.headers}
+            onCopy={onCopy}
+          />
+        )}
       </PayloadDetails>
       <PayloadDetails name="flow" value={message.flow} onCopy={onCopy}>
-        {message.flow &&
-          Object.entries(message.flow).map(([key, value]) => (
-            <PayloadLine key={key} name={key}>
+        {message.flow && (
+          <>
+            <PayloadLine name="key">
               <PayloadValue
-                field={`flow.${key}`}
-                value={value}
+                field="flow.key"
+                value={message.flow.key}
                 onCopy={onCopy}
               />
             </PayloadLine>
-          ))}
+            <PayloadLine name="rate">
+              <PayloadLong
+                field="flow.rate"
+                value={message.flow.rate}
+                onCopy={onCopy}
+              />
+            </PayloadLine>
+            <PayloadLine name="period">
+              <PayloadLong
+                field="flow.period"
+                value={message.flow.period}
+                onCopy={onCopy}
+              />
+            </PayloadLine>
+            <PayloadLine name="concurrency">
+              <PayloadLong
+                field="flow.concurrency"
+                value={message.flow.concurrency ?? null}
+                onCopy={onCopy}
+              />
+            </PayloadLine>
+          </>
+        )}
       </PayloadDetails>
       <details>
         <summary className="flex min-h-5 cursor-pointer list-none items-center gap-2.5 [&::-webkit-details-marker]:hidden">
@@ -686,43 +764,30 @@ function PayloadView({
         </summary>
         <div className="ml-22.75">
           <PayloadLine name="attempts">
-            <CopyableValue
+            <PayloadLong
               field="retry.attempts"
-              value={String(message.retry.attempts)}
+              value={message.retry.attempts}
               onCopy={onCopy}
-            >
-              Long('{message.retry.attempts}')
-            </CopyableValue>
+            />
           </PayloadLine>
           <PayloadLine name="delay">
-            <CopyableValue
+            <PayloadLong
               field="retry.delay"
-              value={String(message.retry.delay)}
+              value={message.retry.delay}
               onCopy={onCopy}
-            >
-              Long('{message.retry.delay}')
-            </CopyableValue>
+            />
           </PayloadLine>
           <PayloadLine name="strategy">
-            <CopyableValue
+            <PayloadValue
               field="retry.strategy"
               value={message.retry.strategy}
               onCopy={onCopy}
-              className="text-(--string)"
-            >
-              &quot;{message.retry.strategy}&quot;
-            </CopyableValue>
+            />
           </PayloadLine>
         </div>
       </details>
       <PayloadLine name="delay">
-        <CopyableValue
-          field="delay"
-          value={String(message.delay)}
-          onCopy={onCopy}
-        >
-          Long('{message.delay}')
-        </CopyableValue>
+        <PayloadLong field="delay" value={message.delay} onCopy={onCopy} />
       </PayloadLine>
       <PayloadLine name="created_at">
         <CopyableValue
@@ -806,6 +871,50 @@ function CopyableValue({
   );
 }
 
+// Integers are stored as BSON Int64 (the bson crate serializes every u32/u64 that way), so the
+// payload shows them as Long(...).
+function PayloadLong({
+  field,
+  value,
+  onCopy,
+}: {
+  field: string;
+  value: number | null;
+  onCopy: (message: string) => void;
+}) {
+  if (value === null)
+    return (
+      <CopyableValue field={field} value="null" onCopy={onCopy}>
+        null
+      </CopyableValue>
+    );
+  return (
+    <CopyableValue field={field} value={String(value)} onCopy={onCopy}>
+      Long('{value}')
+    </CopyableValue>
+  );
+}
+
+function EncryptedEntries({
+  name,
+  value,
+  onCopy,
+}: {
+  name: string;
+  value: EncryptedData;
+  onCopy: (message: string) => void;
+}) {
+  return (
+    <>
+      {Object.entries(value).map(([key, entry]) => (
+        <PayloadLine key={key} name={key}>
+          <PayloadValue field={`${name}.${key}`} value={entry} onCopy={onCopy} />
+        </PayloadLine>
+      ))}
+    </>
+  );
+}
+
 function PayloadValue({
   field,
   value,
@@ -842,9 +951,15 @@ function PayloadValue({
       </details>
     );
   }
-  const rawValue = typeof value === "string" ? value : String(value);
+  const isString = typeof value === "string";
+  const rawValue = isString ? value : String(value);
   return (
-    <CopyableValue field={field} value={rawValue} onCopy={onCopy}>
+    <CopyableValue
+      field={field}
+      value={rawValue}
+      onCopy={onCopy}
+      className={isString ? "text-(--string)" : ""}
+    >
       {JSON.stringify(value) ?? "null"}
     </CopyableValue>
   );

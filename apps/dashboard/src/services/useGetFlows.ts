@@ -1,23 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { ServiceResponse } from '../types';
-import { api, parseServiceResponse } from './config';
+import type { FlowSummary } from '../types';
+import { useCursorList } from './useCursorList';
 
-export function useGetFlows() {
-    const [data, setData] = useState<string[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string>();
+const flowKey = (flow: FlowSummary) => flow.queueName;
 
-    const getFlows = useCallback(async (): Promise<ServiceResponse<string[]>> => {
-        setLoading(true);
-        setError(undefined);
-        const response = await parseServiceResponse<string[]>(await api('flows', { method: 'GET' }));
-        if (response.error) setError(response.error);
-        if (response.data) setData(response.data);
-        setLoading(false);
-        return response;
-    }, []);
-
-    useEffect(() => { void getFlows(); }, [getFlows]);
-
-    return { data, loading, error, getFlows };
+/** Cursor-paginated flow list, optionally filtered by a flow search expression. */
+export function useGetFlows({ query, pageSize }: { query?: string; pageSize?: number } = {}) {
+    const list = useCursorList<FlowSummary>({ path: 'flows', params: { query }, pageSize, keyOf: flowKey });
+    return {
+        data: list.data,
+        hasMore: list.hasMore,
+        total: list.total,
+        loading: list.loading,
+        loadingMore: list.loadingMore,
+        error: list.error,
+        getFlows: list.reload,
+        loadMore: list.loadMore,
+    };
 }

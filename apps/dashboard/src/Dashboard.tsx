@@ -1,19 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
-import type { MessageStatus, ScheduledMessage } from "./types";
-import { getLatestMessageStatus, getQueueName } from "./utils/message";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { MessageStats, MessageStatus, ScheduledMessage } from "./types";
+import { getQueueName } from "./utils/message";
+import { useDebouncedValue } from "./utils/use-debounced-value";
+import { SESSION_EXPIRED_EVENT } from "./services/config";
+import { useGetUser } from "./services/useGetUser";
 import { useGetMessages } from "./services/useGetMessages";
+import { useGetMessageStats } from "./services/useGetMessageStats";
 import { useGetFlows } from "./services/useGetFlows";
+import { useGetFlow } from "./services/useGetFlow";
 import { useGetMessage } from "./services/useGetMessage";
+import { useGetMessageEvents } from "./services/useGetMessageEvents";
 import { useGetHealth } from "./services/useGetHealth";
 import { useCreateMessage } from "./services/useCreateMessage";
 import { useRetryMessage } from "./services/useRetryMessage";
 import { useCancelMessage } from "./services/useCancelMessage";
 import { useLogout } from "./services/useLogout";
-import { AuthPage, type AuthMode } from "./components/AuthPage";
+import { AuthPage } from "./components/AuthPage";
+import { ApiTokenPanel } from "./components/ApiTokenPanel";
 import { DashboardHeader } from "./components/DashboardHeader";
 import { FlowWorkspace } from "./components/FlowWorkspace";
 import { MessageFilters } from "./components/MessageFilters";
-import { MessageWorkspace } from "./components/MessageWorkspace";
+import { MessageWorkspace, type MessageHistoryView } from "./components/MessageWorkspace";
 import {
   NewMessageDialog,
   type NewMessageDraft,
@@ -21,17 +28,57 @@ import {
 import { OverviewHeader } from "./components/OverviewHeader";
 import { Toast, formatFlowName } from "./components/shared";
 import type { DateSort, Page, ViewMode } from "./components/types";
-import { matchesQueryExpression } from "./query";
 
 function Dashboard() {
   const {
-    data: serviceMessages,
-    loading: messagesLoading,
-    error: messagesError,
-    getMessages,
-  } = useGetMessages();
-  const { data: flows, getFlows } = useGetFlows();
-  const { getMessage, loading: historyLoading } = useGetMessage();
+    data: user,
+    loading: sessionLoading,
+    error: sessionError,
+    status: sessionStatus,
+    getUser,
+  } = useGetUser();
+  const [sessionNotice, setSessionNotice] = useState<string>();
+
+  const signedOut = useCallback(
+    (reason: "logout" | "expired") => {
+      setSessionNotice(
+        reason === "expired"
+          ? "Your session expired. Log in again to continue."
+          : undefined,
+      );
+      void getUser();
+    },
+    [getUser],
+  );
+
+  if (!user) {
+    if (sessionLoading) return <div className="min-h-screen bg-(--canvas)" />;
+    const unauthorized = sessionStatus === 401 || sessionStatus === 403;
+    return (
+      <AuthPage
+        onSubmit={() => {
+          setSessionNotice(undefined);
+          void getUser();
+        }}
+        notice={sessionNotice ?? (unauthorized ? undefined : sessionError)}
+      />
+    );
+  }
+
+  return <DashboardView onSignedOut={signedOut} />;
+}
+
+// Rendered only while a session exists, so backend data is never requested
+// before sign-in.
+function DashboardView({
+  onSignedOut,
+}: {
+  onSignedOut: (reason: "logout" | "expired") => void;
+}) {
+  // Each view asks the messages and flows services for its own filtered result, one page at a time.
+  const { getMessage } = useGetMessage();
+  // A message opened from the flow view may be outside the current list; it is fetched by id.
+  const [fetchedSelected, setFetchedSelected] = useState<ScheduledMessage>();
   const { status: apiHealth } = useGetHealth();
   const {
     createMessage: createServiceMessage,
@@ -41,9 +88,11 @@ function Dashboard() {
   const { retryMessage: retryServiceMessage } = useRetryMessage();
   const { cancelMessage: cancelServiceMessage } = useCancelMessage();
   const { logout } = useLogout();
-  const [authenticated, setAuthenticated] = useState(true);
-  const [authMode, setAuthMode] = useState<AuthMode>("login");
-  const [messages, setMessages] = useState<ScheduledMessage[]>([]);
+  useEffect(() => {
+    const handleExpired = () => onSignedOut("expired");
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+  }, [onSignedOut]);
   const [selectedId, setSelectedId] = useState("");
   const [page, setPage] = useState<Page>("messages");
   const [query, setQuery] = useState("");
@@ -67,13 +116,74 @@ function Dashboard() {
     return toDateTimeInputValue(start);
   });
 
+  const debouncedQuery = useDebouncedValue(query, 250);
+  const debouncedFlowSearch = useDebouncedValue(flowSearch, 250);
+  // `flows` is the paginated flow search result. The first one is the default flow.
+  const {
+    data: flows,
+    total: flowsTotal,
+    hasMore: hasMoreFlows,
+    loadingMore: loadingMoreFlows,
+    loadMore: loadMoreFlows,
+    getFlows: getFlowList,
+  } = useGetFlows({ query: debouncedFlowSearch });
+  const activeFlow = selectedFlow ?? flows[0]?.queueName;
+  const { data: activeSummary, getFlow: getActiveFlow } = useGetFlow(activeFlow);
+  const {
+    data: visibleMessages,
+    total: messagesTotal,
+    hasMore: hasMoreMessages,
+    loadingMore: loadingMoreMessages,
+    loadMore: loadMoreMessages,
+    loading: messagesLoading,
+    error: messagesError,
+    getMessages: getListMessages,
+  } = useGetMessages({
+    query: debouncedQuery,
+    sort: sortBy,
+    newest: sortNewest,
+  });
+  const { data: stats, getMessageStats: getPeriodStats } = useGetMessageStats({
+    from: periodStart,
+    to: periodEnd,
+  });
+  const {
+    data: flowSourceMessages,
+    total: flowMessagesTotal,
+    hasMore: hasMoreFlowMessages,
+    loadingMore: loadingMoreFlowMessages,
+    loadMore: loadMoreFlowMessages,
+    getMessages: getFlowMessages,
+  } = useGetMessages({
+    // Without an active flow the service would return every message, so no request is made.
+    flow: activeFlow,
+    status: flowStatus === "all" ? undefined : flowStatus,
+    sort: sortBy,
+    newest: sortNewest,
+  });
+  const flowMessages = activeFlow ? flowSourceMessages : [];
+
+  const refreshFlows = async () => {
+    const responses = await Promise.all([getFlowList(), getActiveFlow()]);
+    return responses.find((response) => response.error) ?? responses[0];
+  };
+
+  // A change to any message always refreshes every view that shows messages.
+  const refreshMessages = async () => {
+    const responses = await Promise.all([
+      getListMessages(),
+      getPeriodStats(),
+      getFlowMessages(),
+    ]);
+    return responses.find((response) => response.error) ?? responses[0];
+  };
+
   useEffect(() => {
-    setMessages(serviceMessages);
-    if (!selectedId && serviceMessages[0]) {
-      setSelectedId(serviceMessages[0].id);
-      setSelectedFlow(getQueueName(serviceMessages[0]) ?? null);
+    if (!selectedId && visibleMessages[0]) {
+      setSelectedId(visibleMessages[0].id);
+      setSelectedFlow(getQueueName(visibleMessages[0]) ?? null);
     }
-  }, [serviceMessages, selectedId]);
+  }, [visibleMessages, selectedId]);
 
   const period = useMemo(() => {
     const start = parseDateInput(periodStart);
@@ -100,61 +210,64 @@ function Dashboard() {
       hasFullRange: start !== null && end !== null,
     };
   }, [periodStart, periodEnd]);
-  const periodMessages = useMemo(
-    () =>
-      messages.filter((message) => {
-        const created = new Date(message.createdAt).getTime();
-        return created >= period.start && created <= period.end;
-      }),
-    [messages, period],
-  );
   const periodDays = period.hasFullRange
     ? Math.max(1, Math.ceil((period.end - period.start) / 86_400_000))
     : null;
 
-  const counts = useMemo(
-    () =>
-      periodMessages.reduce(
-        (total, message) => {
-          total[getLatestMessageStatus(message)]++;
-          return total;
-        },
-        {
-          queued: 0,
-          processing: 0,
-          completed: 0,
-          failed: 0,
-          cancelled: 0,
-        } as Record<MessageStatus, number>,
-      ),
-    [periodMessages],
-  );
-  const activeFlow = selectedFlow ?? flows[0];
-  const flowMessages = useMemo(
-    () =>
-      activeFlow
-        ? messages.filter(
-            (message) =>
-              message.flow !== null && getQueueName(message) === activeFlow,
-          )
-        : [],
-    [messages, activeFlow],
-  );
-
-  const visibleMessages = useMemo(() => {
-    return messages
-      .filter((message) =>
-        matchesQueryExpression(query, (term) =>
-          matchesMessageTerm(message, term),
-        ),
-      )
-      .sort((a, b) => sortMessages(a, b, sortBy, sortNewest));
-  }, [messages, query, sortBy, sortNewest]);
+  // Counts come from the stats service for the selected period; the client never sums messages.
+  const counts = stats?.counts ?? emptyCounts;
+  const periodTotal: MessageStats["total"] = stats?.total ?? 0;
 
   const selected =
     visibleMessages.find((message) => message.id === selectedId) ??
-    visibleMessages[0] ??
-    messages.find((message) => message.id === selectedId);
+    flowMessages.find((message) => message.id === selectedId) ??
+    (fetchedSelected?.id === selectedId ? fetchedSelected : undefined) ??
+    visibleMessages[0];
+
+  // The history belongs to the message shown in the detail panel, and is paged separately from it.
+  const [historyNewest, setHistoryNewest] = useState(true);
+  const {
+    events: historyEvents,
+    total: historyTotal,
+    hasMore: hasMoreEvents,
+    loading: eventsLoading,
+    loadingMore: loadingMoreEvents,
+    error: eventsError,
+    refresh: refreshEvents,
+    loadMore: loadMoreEvents,
+  } = useGetMessageEvents(selected?.id, { newest: historyNewest });
+  const historyView: MessageHistoryView = {
+    events: historyEvents,
+    total: historyTotal,
+    loading: eventsLoading,
+    loadingMore: loadingMoreEvents,
+    hasMore: hasMoreEvents,
+    error: eventsError,
+    newest: historyNewest,
+    onToggleNewest: () => setHistoryNewest((current) => !current),
+    onRefresh: () => {
+      void refreshHistory();
+    },
+    onLoadMore: () => {
+      void loadMoreEvents().then((response) => {
+        if (response.error) flash(response.error);
+      });
+    },
+  };
+
+  useEffect(() => {
+    const known =
+      visibleMessages.some((message) => message.id === selectedId) ||
+      flowMessages.some((message) => message.id === selectedId);
+    if (!selectedId || known) return;
+    let cancelled = false;
+    void getMessage(selectedId).then((response) => {
+      if (!cancelled && response.data) setFetchedSelected(response.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, getMessage, visibleMessages, flowMessages]);
 
   const flash = (message: string) => {
     setNotice(message);
@@ -162,55 +275,42 @@ function Dashboard() {
   };
 
   const refresh = async () => {
-    const [response, flowsResponse] = await Promise.all([
-      getMessages(),
-      getFlows(),
+    const [response, flowsResponse, historyResponse] = await Promise.all([
+      refreshMessages(),
+      refreshFlows(),
+      refreshEvents(),
     ]);
     setLastUpdated(new Date().toISOString());
-    flash(response.error ?? flowsResponse.error ?? "Refreshed");
+    flash(response.error ?? flowsResponse.error ?? historyResponse.error ?? "Refreshed");
   };
 
-  const refreshHistory = async (id: string) => {
-    const response = await getMessage(id);
-    if (response.data) {
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === id ? response.data! : message,
-        ),
-      );
-      setLastUpdated(new Date().toISOString());
-      flash("Event history refreshed");
-    } else if (response.error) {
-      flash(response.error);
-    }
+  // Only the newest events are fetched; older pages already on screen are kept.
+  const refreshHistory = async () => {
+    const response = await refreshEvents();
+    if (response.error) flash(response.error);
+    else setLastUpdated(new Date().toISOString());
   };
 
   const retryMessage = async (id: string) => {
     setSelectedId(id);
     const response = await retryServiceMessage(id);
-    if (response.data) {
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === id ? response.data! : message,
-        ),
-      );
-      flash("Message added back to the queue");
-    } else if (response.error) {
+    if (response.error) {
       flash(response.error);
+      return;
     }
+    const [refreshed] = await Promise.all([refreshMessages(), refreshEvents()]);
+    flash(refreshed.error ?? "Message added back to the queue");
   };
 
   const cancelMessage = async (id: string) => {
     setSelectedId(id);
     const response = await cancelServiceMessage(id);
-    if (!response.error) {
-      const refreshed = await getMessages();
-      if (refreshed.data) setMessages(refreshed.data);
-      await getFlows();
-      flash("Queued message cancelled");
-    } else if (response.error) {
+    if (response.error) {
       flash(response.error);
+      return;
     }
+    await Promise.all([refreshMessages(), refreshFlows(), refreshEvents()]);
+    flash("Queued message cancelled");
   };
 
   const runQuery = () => {
@@ -234,9 +334,7 @@ function Dashboard() {
     const response = await createServiceMessage(draft);
     if (response.data) {
       const messageId = response.data.id;
-      const refreshed = await getMessages();
-      if (refreshed.data) setMessages(refreshed.data);
-      await getFlows();
+      await Promise.all([refreshMessages(), refreshFlows()]);
       setSelectedId(messageId);
       setPage("messages");
       setQuery("");
@@ -248,14 +346,15 @@ function Dashboard() {
     }
   };
 
-  if (!authenticated)
-    return (
-      <AuthPage
-        mode={authMode}
-        setMode={setAuthMode}
-        onSubmit={() => setAuthenticated(true)}
-      />
-    );
+  const signOut = async () => {
+    const response = await logout();
+    // A 401 means the session is already gone on the server, so sign out locally.
+    if (response.error && response.status !== 401) {
+      flash(response.error);
+      return;
+    }
+    onSignedOut("logout");
+  };
 
   return (
     <div className="min-h-screen bg-(--canvas) font-sans text-(--text)">
@@ -263,9 +362,7 @@ function Dashboard() {
         apiHealth={apiHealth}
         onNewMessage={() => setShowNewMessage(true)}
         onLogout={() => {
-          void logout();
-          setAuthMode("login");
-          setAuthenticated(false);
+          void signOut();
         }}
         onHome={() => setPage("messages")}
       />
@@ -275,13 +372,14 @@ function Dashboard() {
             page={page}
             setPage={setPage}
             counts={counts}
-            allCount={periodMessages.length}
+            allCount={periodTotal}
             periodDays={periodDays}
             periodLabel={period.label}
             periodStart={periodStart}
             periodEnd={periodEnd}
             setPeriodStart={setPeriodStart}
             setPeriodEnd={setPeriodEnd}
+            afterMetrics={<ApiTokenPanel />}
             onEventTypeClick={(eventType) => {
               setPage("messages");
               const eventTypeQuery =
@@ -299,15 +397,19 @@ function Dashboard() {
                 query={query}
                 setQuery={setQuery}
                 queryHistory={queryHistory}
-                messages={messages}
                 onRunQuery={runQuery}
                 onReset={resetFilters}
                 onRefresh={refresh}
               />
               <MessageWorkspace
                 visibleMessages={visibleMessages}
-                messagesCount={messages.length}
-                loading={messagesLoading}
+                total={messagesTotal}
+                hasMore={hasMoreMessages}
+                loadingMore={loadingMoreMessages}
+                onLoadMore={() => {
+                  void loadMoreMessages();
+                }}
+                loading={messagesLoading && visibleMessages.length === 0}
                 error={messagesError}
                 selected={selected}
                 selectedId={selectedId}
@@ -319,10 +421,7 @@ function Dashboard() {
                 flash={flash}
                 onRetry={retryMessage}
                 onCancel={cancelMessage}
-                onRefreshHistory={(id) => {
-                  void refreshHistory(id);
-                }}
-                historyLoading={historyLoading}
+                history={historyView}
                 viewMode={viewMode}
                 setViewMode={setViewMode}
                 updatedAt={lastUpdated}
@@ -330,15 +429,31 @@ function Dashboard() {
             </>
           ) : (
             <FlowWorkspace
-              messages={messages}
               flows={flows}
+              flowsTotal={flowsTotal}
+              flowMessagesTotal={flowMessagesTotal}
+              hasMoreFlows={hasMoreFlows}
+              loadingMoreFlows={loadingMoreFlows}
+              onLoadMoreFlows={() => {
+                void loadMoreFlows();
+              }}
               activeFlow={activeFlow}
+              activeSummary={activeSummary}
               flowMessages={flowMessages}
+              hasMoreFlowMessages={hasMoreFlowMessages}
+              loadingMoreFlowMessages={loadingMoreFlowMessages}
+              onLoadMoreFlowMessages={() => {
+                void loadMoreFlowMessages();
+              }}
               selectedId={selectedId}
               flowSearch={flowSearch}
               setFlowSearch={setFlowSearch}
               flowStatus={flowStatus}
               setFlowStatus={setFlowStatus}
+              onResetFilters={() => {
+                setFlowSearch("");
+                setFlowStatus("all");
+              }}
               sortBy={sortBy}
               setSortBy={setSortBy}
               sortNewest={sortNewest}
@@ -370,62 +485,13 @@ function Dashboard() {
   );
 }
 
-function sortMessages(
-  a: ScheduledMessage,
-  b: ScheduledMessage,
-  by: DateSort,
-  newest: boolean,
-) {
-  const aTime =
-    by === "created" ? new Date(a.createdAt).getTime() : latestEventTime(a);
-  const bTime =
-    by === "created" ? new Date(b.createdAt).getTime() : latestEventTime(b);
-  return newest ? bTime - aTime : aTime - bTime;
-}
-
-function latestEventTime(message: ScheduledMessage) {
-  return message.events.reduce(
-    (latest, event) => Math.max(latest, new Date(event.occurredAt).getTime()),
-    0,
-  );
-}
-
-function matchesMessageTerm(message: ScheduledMessage, term: string) {
-  const separator = term.indexOf(":");
-  if (separator < 0)
-    return `${message.id} ${getLatestMessageStatus(message)} ${JSON.stringify(message)}`
-      .toLowerCase()
-      .includes(term.toLowerCase());
-  const key = term.slice(0, separator).toLowerCase();
-  const rawValue = term.slice(separator + 1);
-  const value = rawValue.toLowerCase();
-  if (!value) return false;
-  if (/^body\.(ciphertext|nonce)(\.|$)/.test(key)) return false;
-  if (key === "events.latest_type" || key === "latest_type") {
-    const status = value === "canceled" ? "cancelled" : value;
-    return getLatestMessageStatus(message) === status;
-  }
-  if (key === "status" && value === "processing")
-    return message.events.some((event) => event.type === "processing");
-  if (key === "date") return matchDateRange(message, rawValue);
-  if (
-    [
-      "created_at",
-      "expires_at",
-      "events.occurred_at",
-      "events_at",
-      "event_at",
-    ].includes(key) &&
-    value.includes("..")
-  )
-    return matchDateRange(message, `${key}:${rawValue}`);
-  return getFieldValues(message, key).some(
-    (item) =>
-      item !== null &&
-      typeof item !== "object" &&
-      String(item).toLowerCase().includes(value),
-  );
-}
+const emptyCounts: Record<MessageStatus, number> = {
+  queued: 0,
+  processing: 0,
+  completed: 0,
+  failed: 0,
+  cancelled: 0,
+};
 
 function toDateTimeInputValue(date: Date) {
   const localDate = new Date(
@@ -438,67 +504,6 @@ function parseDateInput(value: string) {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function getFieldValues(record: unknown, path: string): unknown[] {
-  const aliases: Record<string, string> = {
-    _id: "id",
-    created_at: "createdAt",
-    expires_at: "expiresAt",
-    "events.occurred_at": "events.occurredAt",
-    events_at: "events.occurredAt",
-    event_at: "events.occurredAt",
-    "events.data.queue_name": "events.data.queue_name",
-  };
-  const resolvedPath = aliases[path] ?? path;
-  return resolvedPath.split(".").reduce<unknown[]>(
-    (values, segment) =>
-      values.flatMap((value) => {
-        if (Array.isArray(value))
-          return value.flatMap((item) => getFieldValues(item, segment));
-        if (value !== null && typeof value === "object") {
-          const source = value as Record<string, unknown>;
-          if (segment in source) return [source[segment]];
-          if (segment === "occurredAt" && "occurred_at" in source)
-            return [source.occurred_at];
-        }
-        return [];
-      }),
-    [record],
-  );
-}
-
-function matchDateRange(message: ScheduledMessage, expression: string) {
-  const [path, range] = expression.includes(":")
-    ? [
-        expression.slice(0, expression.indexOf(":")),
-        expression.slice(expression.indexOf(":") + 1),
-      ]
-    : ["", expression];
-  const separator = range.indexOf("..");
-  if (separator < 0) return false;
-  const startText = range.slice(0, separator);
-  const endText = range.slice(separator + 2);
-  const start =
-    startText === "*"
-      ? Number.NEGATIVE_INFINITY
-      : new Date(
-          startText.includes("T") ? startText : `${startText}T00:00:00`,
-        ).getTime();
-  const end =
-    endText === "*"
-      ? Number.POSITIVE_INFINITY
-      : new Date(
-          endText.includes("T") ? endText : `${endText}T23:59:59.999`,
-        ).getTime();
-  if (Number.isNaN(start) || Number.isNaN(end)) return false;
-  return getFieldValues(message, path).some((value) => {
-    const time =
-      typeof value === "string" || typeof value === "number"
-        ? new Date(value).getTime()
-        : Number.NaN;
-    return time >= start && time <= end;
-  });
 }
 
 export default Dashboard;

@@ -126,3 +126,14 @@ function unquote(token: string) {
     }
     return token;
 }
+/** Splits a `field:prefix` token. Returns null when the token has no `:`. The field is lowercased. */
+export function parseFieldToken(token: string): { field: string; prefix: string } | null {
+    const separator = token.indexOf(':');
+    if (separator < 0) return null;
+    return { field: token.slice(0, separator).toLowerCase(), prefix: token.slice(separator + 1) };
+}
+
+/** Quotes a suggested value when it would otherwise split the expression. */
+export function quoteQueryValue(value: string): string {
+    return /[\s()!"']/.test(value) ? `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : value;
+}

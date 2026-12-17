@@ -1,23 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { ScheduledMessage, ServiceResponse } from '../types';
-import { api, parseServiceResponse } from './config';
+import type { MessageListParams, ScheduledMessage } from '../types';
+import { useCursorList } from './useCursorList';
 
-export function useGetMessages() {
-    const [data, setData] = useState<ScheduledMessage[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string>();
+export type MessagesParams = Omit<MessageListParams, 'cursor' | 'limit'> & {
+    /** Rows per request. Capped at MAX_PAGE_SIZE; never unbounded. */
+    pageSize?: number;
+};
 
-    const getMessages = useCallback(async (): Promise<ServiceResponse<ScheduledMessage[]>> => {
-        setLoading(true);
-        setError(undefined);
-        const response = await parseServiceResponse<ScheduledMessage[]>(await api('messages', { method: 'GET' }));
-        if (response.error) setError(response.error);
-        if (response.data) setData(response.data);
-        setLoading(false);
-        return response;
-    }, []);
+const messageKey = (message: ScheduledMessage) => message.id;
 
-    useEffect(() => { void getMessages(); }, [getMessages]);
-
-    return { data, loading, error, getMessages };
+/**
+ * Cursor-paginated message list. `getMessages` replaces the list with the first page for the
+ * current params; `loadMore` appends the next page.
+ */
+export function useGetMessages({ pageSize, ...params }: MessagesParams = {}) {
+    const list = useCursorList<ScheduledMessage>({ path: 'messages', params, pageSize, keyOf: messageKey });
+    return {
+        data: list.data,
+        hasMore: list.hasMore,
+        total: list.total,
+        loading: list.loading,
+        loadingMore: list.loadingMore,
+        error: list.error,
+        getMessages: list.reload,
+        loadMore: list.loadMore,
+    };
 }
