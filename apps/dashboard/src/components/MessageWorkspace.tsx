@@ -309,7 +309,11 @@ function MessageDetail({
                 title={history.newest ? "Newest first" : "Oldest first"}
                 onClick={history.onToggleNewest}
               >
-                {history.newest ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+                {history.newest ? (
+                  <ArrowDown size={15} />
+                ) : (
+                  <ArrowUp size={15} />
+                )}
               </IconButton>
               <IconButton
                 compact
@@ -345,7 +349,8 @@ function EventHistory({
   onCopy: (message: string) => void;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const { events, total, loading, error, hasMore, loadingMore, onLoadMore } = history;
+  const { events, total, loading, error, hasMore, loadingMore, onLoadMore } =
+    history;
 
   if (error && events.length === 0)
     return <p className="mt-3 text-[10px] text-(--danger)">{error}</p>;
@@ -367,14 +372,18 @@ function EventHistory({
         />
       ))}
       {loadingMore && (
-        <p className="px-1 py-2 text-[9px] text-(--muted)">Loading more events…</p>
+        <p className="px-1 py-2 text-[9px] text-(--muted)">
+          Loading more events…
+        </p>
       )}
       <LoadMoreSentinel
         enabled={hasMore && !loadingMore && !error}
         onVisible={onLoadMore}
       />
       <div className="mt-2 flex min-h-9.25 items-center justify-between gap-2 px-1 text-[9px] text-(--muted)">
-        <span>{error ? error : `Showing ${events.length} of ${total} events`}</span>
+        <span>
+          {error ? error : `Showing ${events.length} of ${total} events`}
+        </span>
       </div>
     </div>
   );
@@ -908,7 +917,11 @@ function EncryptedEntries({
     <>
       {Object.entries(value).map(([key, entry]) => (
         <PayloadLine key={key} name={key}>
-          <PayloadValue field={`${name}.${key}`} value={entry} onCopy={onCopy} />
+          <PayloadValue
+            field={`${name}.${key}`}
+            value={entry}
+            onCopy={onCopy}
+          />
         </PayloadLine>
       ))}
     </>

@@ -84,16 +84,34 @@ export function MessageFilters({
   );
   // Values come from the service, debounced so typing does not send a request per key.
   const valueTarget = parseFieldToken(useDebouncedValue(activeToken, 200));
-  const valueField = valueTarget && valueTarget.field.length > 0 ? valueTarget : null;
-  const fixedValues = valueField ? fields.find((field) => field.name === valueField.field)?.examples : undefined;
-  const serviceField = valueField && !fixedValues && (MESSAGE_SUGGESTION_FIELDS as readonly string[]).includes(valueField.field)
-    ? valueField.field
-    : null;
-  const { values: serviceValues } = useGetSuggestions("messages", serviceField, valueField?.prefix ?? "");
+  const valueField =
+    valueTarget && valueTarget.field.length > 0 ? valueTarget : null;
+  const fixedValues = valueField
+    ? fields.find((field) => field.name === valueField.field)?.examples
+    : undefined;
+  const serviceField =
+    valueField &&
+    !fixedValues &&
+    (MESSAGE_SUGGESTION_FIELDS as readonly string[]).includes(valueField.field)
+      ? valueField.field
+      : null;
+  const { values: serviceValues } = useGetSuggestions(
+    "messages",
+    serviceField,
+    valueField?.prefix ?? "",
+  );
   const valueSuggestions: QuerySuggestion[] = valueField
     ? (fixedValues ?? serviceValues)
-        .filter((value) => (fixedValues ? value.toLowerCase().includes(valueField.prefix.toLowerCase()) : true))
-        .map((value) => ({ value: `${valueField.field}:${quoteQueryValue(value)}`, label: valueField.field, kind: "value" as const }))
+        .filter((value) =>
+          fixedValues
+            ? value.toLowerCase().includes(valueField.prefix.toLowerCase())
+            : true,
+        )
+        .map((value) => ({
+          value: `${valueField.field}:${quoteQueryValue(value)}`,
+          label: valueField.field,
+          kind: "value" as const,
+        }))
     : [];
   const suggestions: { label: string; suggestions: QuerySuggestion[] }[] =
     activeToken
@@ -101,8 +119,12 @@ export function MessageFilters({
         ? []
         : [
             {
-              label: parseFieldToken(activeToken) ? "VALUES" : "FIELD SUGGESTIONS",
-              suggestions: parseFieldToken(activeToken) ? valueSuggestions : getFieldNameSuggestions(activeToken),
+              label: parseFieldToken(activeToken)
+                ? "VALUES"
+                : "FIELD SUGGESTIONS",
+              suggestions: parseFieldToken(activeToken)
+                ? valueSuggestions
+                : getFieldNameSuggestions(activeToken),
             },
             { label: "OPERATORS", suggestions: queryOperatorSuggestions },
           ]
@@ -254,7 +276,11 @@ function DateRangeEditor({
 function getFieldNameSuggestions(token: string): QuerySuggestion[] {
   return fields
     .filter((field) => field.name.includes(token.toLowerCase()))
-    .map((field) => ({ value: `${field.name}:`, label: field.type, kind: "field" as const }));
+    .map((field) => ({
+      value: `${field.name}:`,
+      label: field.type,
+      kind: "field" as const,
+    }));
 }
 
 function isDateField(field: QueryField) {

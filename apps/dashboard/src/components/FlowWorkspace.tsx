@@ -6,11 +6,22 @@ import {
   ListFilter,
   RefreshCw,
 } from "lucide-react";
-import { FLOW_SUGGESTION_FIELDS, type FlowSummary, type MessageStatus, type ScheduledMessage } from "../types";
+import {
+  FLOW_SUGGESTION_FIELDS,
+  type FlowSummary,
+  type MessageStatus,
+  type ScheduledMessage,
+} from "../types";
 import { useGetSuggestions } from "../services/useGetSuggestions";
 import { useDebouncedValue } from "../utils/use-debounced-value";
 import { relativeTime } from "../utils/message";
-import { Empty, IconButton, LoadMoreSentinel, MessageRow, formatFlowName } from "./shared";
+import {
+  Empty,
+  IconButton,
+  LoadMoreSentinel,
+  MessageRow,
+  formatFlowName,
+} from "./shared";
 import { Dropdown } from "./Dropdown";
 import type { DateSort } from "./types";
 import {
@@ -87,16 +98,39 @@ export function FlowWorkspace({
   const flowToken = getActiveQueryToken(flowSearch);
   // Values come from the flows service. `flow.key` is accepted as an alias of `key`.
   const valueTarget = parseFieldToken(useDebouncedValue(flowToken, 200));
-  const valueField = valueTarget ? { field: valueTarget.field.replace(/^flow\./, ""), prefix: valueTarget.prefix } : null;
-  const serviceField = valueField && (FLOW_SUGGESTION_FIELDS as readonly string[]).includes(valueField.field) ? valueField.field : null;
-  const { values: flowValues } = useGetSuggestions("flows", serviceField, valueField?.prefix ?? "");
+  const valueField = valueTarget
+    ? {
+        field: valueTarget.field.replace(/^flow\./, ""),
+        prefix: valueTarget.prefix,
+      }
+    : null;
+  const serviceField =
+    valueField &&
+    (FLOW_SUGGESTION_FIELDS as readonly string[]).includes(valueField.field)
+      ? valueField.field
+      : null;
+  const { values: flowValues } = useGetSuggestions(
+    "flows",
+    serviceField,
+    valueField?.prefix ?? "",
+  );
   const flowSuggestions = flowToken
     ? [
         {
           label: valueField ? "VALUES" : "FLOW SUGGESTIONS",
           suggestions: valueField
-            ? flowValues.map((value) => ({ value: `${valueField.field}:${quoteQueryValue(value)}`, label: valueField.field, kind: "value" as const }))
-            : ["key", "rate", "period"].filter((name) => name.includes(flowToken.toLowerCase())).map((name) => ({ value: `${name}:`, label: name === "key" ? "string" : "number", kind: "field" as const })),
+            ? flowValues.map((value) => ({
+                value: `${valueField.field}:${quoteQueryValue(value)}`,
+                label: valueField.field,
+                kind: "value" as const,
+              }))
+            : ["key", "rate", "period"]
+                .filter((name) => name.includes(flowToken.toLowerCase()))
+                .map((name) => ({
+                  value: `${name}:`,
+                  label: name === "key" ? "string" : "number",
+                  kind: "field" as const,
+                })),
         },
         { label: "OPERATORS", suggestions: queryOperatorSuggestions },
       ]
@@ -190,7 +224,9 @@ export function FlowWorkspace({
             />
           </div>
           <div className="flex min-h-9.25 items-center justify-between gap-2 border-t border-softline px-3 text-[9px] text-(--muted)">
-            <span>Showing {flows.length} of {flowsTotal} flows</span>
+            <span>
+              Showing {flows.length} of {flowsTotal} flows
+            </span>
           </div>
         </section>
         <section className="min-h-0 min-w-0 overflow-y-auto p-4.25 max-[620px]:min-h-105 max-[620px]:overflow-visible max-[620px]:px-3 max-[620px]:py-3.5">
@@ -221,23 +257,17 @@ export function FlowWorkspace({
             <FlowStat label="Messages" value={activeSummary?.messages ?? 0} />
             <FlowStat
               label="Queued"
-              value={
-                activeSummary?.queued ?? 0
-              }
+              value={activeSummary?.queued ?? 0}
               tone="text-warning"
             />
             <FlowStat
               label="Completed"
-              value={
-                activeSummary?.completed ?? 0
-              }
+              value={activeSummary?.completed ?? 0}
               tone="text-success"
             />
             <FlowStat
               label="Failed"
-              value={
-                activeSummary?.failed ?? 0
-              }
+              value={activeSummary?.failed ?? 0}
               tone="text-danger"
             />
           </div>

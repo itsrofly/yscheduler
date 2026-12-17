@@ -20,7 +20,10 @@ import { ApiTokenPanel } from "./components/ApiTokenPanel";
 import { DashboardHeader } from "./components/DashboardHeader";
 import { FlowWorkspace } from "./components/FlowWorkspace";
 import { MessageFilters } from "./components/MessageFilters";
-import { MessageWorkspace, type MessageHistoryView } from "./components/MessageWorkspace";
+import {
+  MessageWorkspace,
+  type MessageHistoryView,
+} from "./components/MessageWorkspace";
 import {
   NewMessageDialog,
   type NewMessageDraft,
@@ -91,7 +94,8 @@ function DashboardView({
   useEffect(() => {
     const handleExpired = () => onSignedOut("expired");
     window.addEventListener(SESSION_EXPIRED_EVENT, handleExpired);
-    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+    return () =>
+      window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
   }, [onSignedOut]);
   const [selectedId, setSelectedId] = useState("");
   const [page, setPage] = useState<Page>("messages");
@@ -128,7 +132,8 @@ function DashboardView({
     getFlows: getFlowList,
   } = useGetFlows({ query: debouncedFlowSearch });
   const activeFlow = selectedFlow ?? flows[0]?.queueName;
-  const { data: activeSummary, getFlow: getActiveFlow } = useGetFlow(activeFlow);
+  const { data: activeSummary, getFlow: getActiveFlow } =
+    useGetFlow(activeFlow);
   const {
     data: visibleMessages,
     total: messagesTotal,
@@ -281,7 +286,12 @@ function DashboardView({
       refreshEvents(),
     ]);
     setLastUpdated(new Date().toISOString());
-    flash(response.error ?? flowsResponse.error ?? historyResponse.error ?? "Refreshed");
+    flash(
+      response.error ??
+        flowsResponse.error ??
+        historyResponse.error ??
+        "Refreshed",
+    );
   };
 
   // Only the newest events are fetched; older pages already on screen are kept.

@@ -32,8 +32,12 @@ export function AuthPage({
       <section className="w-full max-w-97.5">
         <Brand onClick={() => undefined} />
         <div className="mt-8 rounded-md border border-(--line) bg-(--panel) p-6 max-[480px]:p-5">
-          <h1 className="font-display text-[22px] font-semibold">Welcome back</h1>
-          <p className="mt-1.5 text-[10px] text-(--muted)">Enter the administrator password to open the dashboard.</p>
+          <h1 className="font-display text-[22px] font-semibold">
+            Welcome back
+          </h1>
+          <p className="mt-1.5 text-[10px] text-(--muted)">
+            Enter the administrator password to open the dashboard.
+          </p>
           <form className="mt-5 grid gap-4" onSubmit={submit}>
             <label className="grid gap-1.5 text-[10px] text-(--muted)">
               Password
