@@ -6,7 +6,9 @@
     },
     "private": true,
     "scripts": {
-        "dev": "APP_ENV=development RUST_LOG=DEBUG cargo run -p api",
+        "dev:api": "APP_ENV=development RUST_LOG=DEBUG cargo run -p api",
+        "dev:dashboard": "yarn workspace @yscheduler/dashboard run dev",
+        "dev": "concurrently \"yarn dev:api\" \"yarn dev:dashboard\"",
         "gen:encryption": "cargo run -p engine --bin gen_encryption_key",
         "gen:signing": "cargo run -p engine --bin gen_signing_key",
         "test": "yarn workspace @yscheduler/testing run test",
@@ -19,6 +21,7 @@
         "tests"
     ],
     "devDependencies": {
+        "concurrently": "catalog:",
         "prettier": "catalog:"
     }
 }
