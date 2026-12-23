@@ -7,10 +7,6 @@ pub struct AtomicGate {
     state: AtomicIsize,
 }
 
-pub struct GateGuard<'a> {
-    gate: &'a AtomicGate,
-}
-
 impl AtomicGate {
     pub fn new() -> Self {
         Self {
@@ -61,12 +57,16 @@ impl AtomicGate {
         }
     }
 
-    pub fn try_plug(&self) -> bool {
-        match self.state.compare_exchange(-1, 0, Release, Relaxed) {
-            Ok(_) => true,
-            Err(actual) => actual == 0,
-        }
-    }
+    // pub fn try_plug(&self) -> bool {
+    //     match self.state.compare_exchange(-1, 0, Release, Relaxed) {
+    //         Ok(_) => true,
+    //         Err(actual) => actual == 0,
+    //     }
+    // }
+}
+
+pub struct GateGuard<'a> {
+    gate: &'a AtomicGate,
 }
 
 impl Drop for GateGuard<'_> {

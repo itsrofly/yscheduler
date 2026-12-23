@@ -8,40 +8,35 @@ use shared::models::{
 use anyhow::Result;
 use bullmq::worker::ProcessorFn;
 use http::{HeaderMap, HeaderName, HeaderValue};
-use mongodb::bson::oid::ObjectId;
 use reqwest::{Client as Reqwest, Method};
 use std::{cmp, collections::HashMap, sync::Arc};
 
-pub struct Dependencies {
-    pub reqwest: Reqwest,
+#[derive(Clone)]
+pub struct ProcessorDeps {
     pub prefix: String,
+    pub reqwest: Reqwest,
     pub database: Arc<Database>,
     pub signing: Arc<Signing>,
 }
 
-pub fn create_processor(dependencies: Dependencies) -> ProcessorFn {
+pub fn create_processor(dependencies: ProcessorDeps) -> ProcessorFn {
     Arc::new(move |job, _token| {
-        let reqwest = dependencies.reqwest.clone();
-        let signing = dependencies.signing.clone();
-        let database = dependencies.database.clone();
-        let prefix = dependencies.prefix.clone();
+        let dep = dependencies.clone();
 
         Box::pin(async move {
-            let job_id = job.id();
+            let job_id = job.id().to_string();
             let job_options = job.opts();
             let attempts_limit = job_options.attempts.unwrap_or_default();
             let attempts_made = job.attempts_made();
             let attempt = attempts_made + 1;
 
-            let message_id = ObjectId::parse_str(job_id)
-                .map_err(|e| bullmq::Error::ProcessingError(e.to_string()))?;
-
             let msg: Message = serde_json::from_value(job.data().clone())?;
 
             let handle_error = async |reason: String| {
-                let _ = database
+                let _ = dep
+                    .database
                     .insert_event(
-                        message_id,
+                        &job_id,
                         Event::Failed(FailedData {
                             reason,
                             attempt,
@@ -64,34 +59,35 @@ pub fn create_processor(dependencies: Dependencies) -> ProcessorFn {
                 };
             }
 
-            let _ = database
-                .insert_event(message_id, Event::Processing(ProcessingData { attempt }))
+            let _ = dep
+                .database
+                .insert_event(&job_id, Event::Processing(ProcessingData { attempt }))
                 .await;
 
             let mut headers = HeaderMap::new();
 
             if let Some(headers_map) = msg.headers {
-                try_processing!(insert_map_headers(&mut headers, headers_map, &prefix));
+                try_processing!(insert_map_headers(&mut headers, headers_map, &dep.prefix));
             }
 
             headers.insert(
-                try_processing!(get_header_name("Message-Id", &prefix)),
+                try_processing!(get_header_name("Message-Id", &dep.prefix)),
                 try_processing!(job_id.parse::<HeaderValue>()),
             );
 
             headers.insert(
-                try_processing!(get_header_name("Attempts-Made", &prefix)),
+                try_processing!(get_header_name("Attempts-Made", &dep.prefix)),
                 attempts_made.into(),
             );
 
             headers.insert(
-                try_processing!(get_header_name("Delay", &prefix)),
+                try_processing!(get_header_name("Delay", &dep.prefix)),
                 msg.delay.unwrap_or_default().into(),
             );
 
             let attempts_made = try_processing!(i32::try_from(attempts_made));
             headers.insert(
-                try_processing!(get_header_name("Retry-Delay", &prefix)),
+                try_processing!(get_header_name("Retry-Delay", &dep.prefix)),
                 msg.retry
                     .map_or_default(|r| {
                         if attempts_made - 1 < 0 {
@@ -109,23 +105,26 @@ pub fn create_processor(dependencies: Dependencies) -> ProcessorFn {
             );
 
             headers.insert(
-                try_processing!(get_header_name("Rate-Period", &prefix)),
+                try_processing!(get_header_name("Rate-Period", &dep.prefix)),
                 msg.flow.map_or_default(|f| f.period).into(),
             );
 
             let token = format!(
                 "Bearer {}",
-                try_processing!(signing.sign_jwt(&msg.url, msg.body.clone()))
+                try_processing!(dep.signing.sign_jwt(&msg.url, msg.body.clone()))
             );
 
             headers.insert(
-                try_processing!(get_header_name("Authorization", &prefix)),
+                try_processing!(get_header_name("Authorization", &dep.prefix)),
                 try_processing!(token.parse::<HeaderValue>()),
             );
 
             let method = try_processing!(Method::from_bytes(msg.method.as_bytes()));
 
-            let request = reqwest.request(method, msg.url.clone()).headers(headers);
+            let request = dep
+                .reqwest
+                .request(method, msg.url.clone())
+                .headers(headers);
 
             let request = match msg.body {
                 Some(body) => request.body(body),
@@ -143,9 +142,10 @@ pub fn create_processor(dependencies: Dependencies) -> ProcessorFn {
                 return Err(bullmq::Error::ProcessingError(reason));
             }
 
-            let _ = database
+            let _ = dep
+                .database
                 .insert_event(
-                    message_id,
+                    &job_id,
                     Event::Completed(CompletedData {
                         attempts: attempt,
                         response: response_body,

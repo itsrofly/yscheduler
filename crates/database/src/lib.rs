@@ -117,7 +117,7 @@ impl Database {
         Ok(())
     }
 
-    pub async fn insert_message(&self, msg: Message) -> Result<ObjectId> {
+    pub async fn insert_message(&self, msg: Message) -> Result<String> {
         let body = msg
             .body
             .map(|body| self.encryption.encrypt(body))
@@ -151,15 +151,17 @@ impl Database {
             .await?;
 
         match result.inserted_id.as_object_id() {
-            Some(o) => Ok(o),
+            Some(o) => Ok(o.to_hex()),
             None => Err(anyhow!("Failed to get inserted message id as object_id")),
         }
     }
 
     pub async fn find_decrypted_message(
         &self,
-        message_id: ObjectId,
+        message_id: &String,
     ) -> Result<Option<(Message, Option<DateTime>)>> {
+        let message_id = ObjectId::parse_str(message_id)?;
+
         let Some(document) = self
             .collections
             .messages
@@ -203,7 +205,9 @@ impl Database {
         )))
     }
 
-    pub async fn insert_event(&self, message_id: ObjectId, event: Event) -> Result<ObjectId> {
+    pub async fn insert_event(&self, message_id: &String, event: Event) -> Result<String> {
+        let message_id = ObjectId::parse_str(message_id)?;
+
         let should_delete = match &event {
             Event::Canceled => true,
             Event::Completed(_) => true,
@@ -231,16 +235,18 @@ impl Database {
             .await?;
 
         match result.inserted_id.as_object_id() {
-            Some(o) => Ok(o),
+            Some(o) => Ok(o.to_hex()),
             None => Err(anyhow!("Failed to get inserted event id as object_id")),
         }
     }
 
     pub async fn find_latest_event(
         &self,
-        message_id: ObjectId,
+        message_id: &String,
         event_type: Option<&str>,
     ) -> Result<Option<EventDocument>> {
+        let message_id = ObjectId::parse_str(message_id)?;
+
         let mut filter = doc! { "message_id": message_id };
         if let Some(event_type) = event_type {
             filter.insert("event.type", event_type);
@@ -306,7 +312,7 @@ mod tests {
             .unwrap();
 
         let (decrypted_message, expires_at) = database
-            .find_decrypted_message(message_id)
+            .find_decrypted_message(&message_id)
             .await
             .unwrap()
             .unwrap();

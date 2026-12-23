@@ -3182,8 +3182,12 @@ dependencies = [
 name = "shared"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "bullmq-official",
+ "hex",
  "serde",
+ "serde_json",
+ "sha2",
  "validator",
 ]
 
@@ -4198,11 +4202,9 @@ dependencies = [
  "dashmap",
  "database",
  "http",
- "mongodb",
  "reqwest",
  "serde",
  "serde_json",
- "sha2",
  "shared",
  "tokio",
  "tracing",

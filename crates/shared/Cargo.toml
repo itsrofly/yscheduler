@@ -6,4 +6,8 @@ edition = "2024"
 [dependencies]
 validator = { version = "0.21.0", features = ["derive"] }
 serde = "1.0.229"
+serde_json = "1.0.151"
 bullmq = { version = "1.5.2", package = "bullmq-official" }
+anyhow = "1.0.104"
+hex = "0.4.3"
+sha2 = "0.11.3"
