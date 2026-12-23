@@ -15,7 +15,7 @@
   },
   "workspaces": [
     "apps/dashboard",
-    "packages/sdk/js",
+    "packages/js",
     "tests"
   ],
   "devDependencies": {
