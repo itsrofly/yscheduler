@@ -1,37 +1,27 @@
 pub mod models;
 
-use std::{
-    collections::HashMap,
-    time::{Duration, SystemTime},
-};
-
-use crypto::Encryption;
-
-use shared::models::{event::Event, message::Message};
-
-use models::{EventDocument, MessageDocument};
-
 use anyhow::{Result, anyhow};
+use crypto::Encryption;
 use mongodb::{
     Client, Collection, IndexModel,
     bson::{DateTime, doc, oid::ObjectId},
     options::IndexOptions,
 };
+use std::{
+    collections::HashMap,
+    time::{Duration, SystemTime},
+};
+
+use models::{
+    database::{DatabaseConfig, DatabaseOptions},
+    event::EventDocument,
+    message::MessageDocument,
+};
+use shared::models::{event::Event, message::Message};
 
 struct Collections {
     pub messages: Collection<MessageDocument>,
     pub events: Collection<EventDocument>,
-}
-
-pub struct DatabaseConfig {
-    pub uri: String,
-    pub name: String,
-    pub encryption: Encryption,
-    pub options: Option<DatabaseOptions>,
-}
-
-pub struct DatabaseOptions {
-    pub documents_age_days: u64,
 }
 
 pub struct Database {
