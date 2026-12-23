@@ -1,4 +1,4 @@
-use crate::models::event::Event;
+use shared::models::event::Event;
 
 use mongodb::bson::{DateTime, oid::ObjectId};
 use serde::{Deserialize, Serialize};

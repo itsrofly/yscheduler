@@ -1,18 +1,10 @@
-use super::key_parser::KeyParser;
+use crate::models::signing::{CustomClaims, SigningConfig};
+use crate::utils::parser::KeyParser;
 
 use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose};
 use jwt_simple::prelude::*;
 use sha2::{Digest, Sha256};
-
-#[derive(Serialize, Deserialize)]
-pub struct CustomClaims {
-    hash: Option<String>,
-}
-
-pub struct SigningConfig {
-    pub key: String,
-}
 
 pub struct Signing {
     signing_key: ES256KeyPair,

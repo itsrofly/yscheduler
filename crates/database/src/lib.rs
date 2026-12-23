@@ -1,16 +1,15 @@
+pub mod models;
+
 use std::{
     collections::HashMap,
     time::{Duration, SystemTime},
 };
 
-use crate::{
-    crypto::{Encryption, EncryptionConfig},
-    models::{
-        documents::{EventDocument, MessageDocument},
-        event::Event,
-        message::Message,
-    },
-};
+use crypto::Encryption;
+
+use shared::models::{event::Event, message::Message};
+
+use models::{EventDocument, MessageDocument};
 
 use anyhow::{Result, anyhow};
 use mongodb::{
@@ -19,15 +18,15 @@ use mongodb::{
     options::IndexOptions,
 };
 
-pub struct Collections {
+struct Collections {
     pub messages: Collection<MessageDocument>,
     pub events: Collection<EventDocument>,
 }
 
 pub struct DatabaseConfig {
     pub uri: String,
-    pub database_name: String,
-    pub encryption_config: EncryptionConfig,
+    pub name: String,
+    pub encryption: Encryption,
     pub options: Option<DatabaseOptions>,
 }
 
@@ -46,26 +45,20 @@ impl Database {
     pub async fn new(config: DatabaseConfig) -> Result<Self> {
         let client = Client::with_uri_str(config.uri).await?;
 
-        let encryption = Encryption::new(config.encryption_config)?;
-
         let collections = Collections {
             messages: Self::create_expiration_ttl(
-                client
-                    .database(&config.database_name)
-                    .collection("messages"),
+                client.database(&config.name).collection("messages"),
             )
             .await?,
 
-            events: Self::create_expiration_ttl(
-                client.database(&config.database_name).collection("events"),
-            )
-            .await?,
+            events: Self::create_expiration_ttl(client.database(&config.name).collection("events"))
+                .await?,
         };
 
         Ok(Self {
             _client: client,
-            encryption,
             collections,
+            encryption: config.encryption,
             options: config.options.unwrap_or(DatabaseOptions {
                 documents_age_days: 30, // 30 days
             }),
@@ -275,7 +268,8 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{crypto::Encryption, models::retry::Retry};
+    use crypto::{Encryption, models::encryption::EncryptionConfig};
+    use shared::models::retry::Retry;
     use std::collections::HashMap;
 
     #[tokio::test]
@@ -305,11 +299,12 @@ mod tests {
 
         let database = Database::new(DatabaseConfig {
             uri,
-            database_name: "yscheduler_test".to_string(),
-            encryption_config: EncryptionConfig {
+            name: "yscheduler_test".to_string(),
+            encryption: Encryption::new(EncryptionConfig {
                 active_key: Encryption::generate_key(),
                 decryption_keys: None,
-            },
+            })
+            .unwrap(),
             options: None,
         })
         .await
@@ -331,24 +326,30 @@ mod tests {
         assert_eq!(decrypted_message.headers, original_message.headers);
         assert_eq!(decrypted_message.body, original_message.body);
         assert_eq!(
-            decrypted_message
-                .flow
-                .as_ref()
-                .map(|flow| (&flow.key, flow.rate, flow.period, flow.concurrency)),
-            original_message
-                .flow
-                .as_ref()
-                .map(|flow| (&flow.key, flow.rate, flow.period, flow.concurrency))
+            decrypted_message.flow.as_ref().map(|flow| (
+                &flow.key,
+                flow.rate,
+                flow.period,
+                flow.concurrency
+            )),
+            original_message.flow.as_ref().map(|flow| (
+                &flow.key,
+                flow.rate,
+                flow.period,
+                flow.concurrency
+            ))
         );
         assert_eq!(
-            decrypted_message
-                .retry
-                .as_ref()
-                .map(|retry| (retry.attempts, retry.delay, retry.strategy.as_deref())),
-            original_message
-                .retry
-                .as_ref()
-                .map(|retry| (retry.attempts, retry.delay, retry.strategy.as_deref()))
+            decrypted_message.retry.as_ref().map(|retry| (
+                retry.attempts,
+                retry.delay,
+                retry.strategy.as_deref()
+            )),
+            original_message.retry.as_ref().map(|retry| (
+                retry.attempts,
+                retry.delay,
+                retry.strategy.as_deref()
+            ))
         );
         assert_eq!(decrypted_message.delay, original_message.delay);
         assert_eq!(expires_at, None);

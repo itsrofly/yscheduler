@@ -1,0 +1,9 @@
+[package]
+name = "shared"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+validator = { version = "0.21.0", features = ["derive"] }
+serde = "1.0.229"
+bullmq = { version = "1.5.2", package = "bullmq-official" }

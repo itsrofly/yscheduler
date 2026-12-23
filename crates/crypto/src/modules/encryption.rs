@@ -1,5 +1,6 @@
-use super::key_parser::KeyParser;
-use crate::models::encryption::EncryptionData;
+use crate::utils::parser::KeyParser;
+
+use crate::models::encryption::{EncryptionConfig, EncryptionData};
 
 use aes_gcm::{
     Aes256Gcm, Nonce,
@@ -9,14 +10,9 @@ use anyhow::{Result, anyhow};
 use base64::{Engine as _, engine::general_purpose};
 use std::collections::HashMap;
 
-pub struct Cipher {
+struct Cipher {
     pub version: String,
     cipher: Aes256Gcm,
-}
-
-pub struct EncryptionConfig {
-    pub active_key: String,
-    pub decryption_keys: Option<String>,
 }
 
 pub struct Encryption {
