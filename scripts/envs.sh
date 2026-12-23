@@ -17,9 +17,10 @@ command -v openssl >/dev/null || {
     exit 1
 }
 
+printf 'Generating encryption keys, This might take a little while...\n'
 api_token_key="$(openssl rand -hex 32)"
-jwt_signing_key="$(cargo run --quiet -p engine --bin gen_signing_key | sed 's/^Jwt Key: //')"
-active_key="$(cargo run --quiet -p engine --bin gen_encryption_key | sed 's/^Encryption Key: //')"
+jwt_signing_key="$(cargo run --quiet -p crypto --bin gen_signing_key | sed 's/^Jwt Key: //')"
+active_key="$(cargo run --quiet -p crypto --bin gen_encryption_key | sed 's/^Encryption Key: //')"
 
 umask 077
 cat > .env <<EOF
