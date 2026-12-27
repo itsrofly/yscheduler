@@ -2,6 +2,7 @@ use crate::models::ProcessorConfig;
 
 use anyhow::Result;
 use bullmq::worker::ProcessorFn;
+use reqwest::Client as Reqwest;
 
 use http::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::Method;
@@ -13,19 +14,25 @@ use std::{cmp, collections::HashMap, sync::Arc};
 
 #[derive(Clone)]
 pub struct Processor {
+    pub reqwest: Reqwest,
     pub config: ProcessorConfig,
 }
 
 impl Processor {
     pub fn new(config: ProcessorConfig) -> Self {
-        Self { config }
+        Self {
+            reqwest: Reqwest::new(),
+            config,
+        }
     }
 
     pub fn get(&self) -> ProcessorFn {
+        let reqwest = self.reqwest.clone();
         let config = self.config.clone();
 
         Arc::new(move |job, _token| {
             let dep = config.clone();
+            let reqwest = reqwest.clone();
 
             Box::pin(async move {
                 let job_id = job.id().to_string();
@@ -109,7 +116,7 @@ impl Processor {
                     msg.flow.map_or_default(|f| f.period).into(),
                 );
 
-                let token = (dep.signing)(&msg.url, msg.body.clone());
+                let token = try_processing!((dep.signing)(&msg.url, msg.body.clone()));
 
                 headers.insert(
                     try_processing!(get_header_name("Authorization", &dep.prefix)),
@@ -118,10 +125,7 @@ impl Processor {
 
                 let method = try_processing!(Method::from_bytes(msg.method.as_bytes()));
 
-                let request = dep
-                    .reqwest
-                    .request(method, msg.url.clone())
-                    .headers(headers);
+                let request = reqwest.request(method, msg.url.clone()).headers(headers);
 
                 let request = match msg.body {
                     Some(body) => request.body(body),

@@ -1,18 +1,24 @@
-mod endpoints;
 mod models;
 mod utils;
+mod v1;
 
-use axum::{
-    Router,
-    middleware::{self},
-    routing::{delete, get, post},
-};
-
-use engine::{
-    DatabaseConfig, EncryptionConfig, Engine, EngineConfig, EngineOptions, SigningConfig,
-    models::retry::Retry,
-};
+use axum::Router;
+use futures::future::BoxFuture;
 use models::api::ApiState;
+use shared::models::{event::Event, retry::Retry};
+
+use crypto::{
+    Encryption, Signing,
+    models::{encryption::EncryptionConfig, signing::SigningConfig},
+};
+use database::{
+    Database,
+    models::database::{DatabaseConfig, DatabaseOptions},
+};
+use worker::{
+    Processor, Workers,
+    models::{ProcessorConfig, WorkersConfig, WorkersDefaultOpts},
+};
 
 use std::{error::Error, sync::Arc};
 
@@ -23,12 +29,7 @@ use utils::{
     trace::trace_layer,
 };
 
-use endpoints::{
-    health::health,
-    jwks::jwks,
-    messages::{cancel_message, create_message},
-    middlewares::authorize,
-};
+use crate::v1::v1_routes;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -36,58 +37,87 @@ async fn main() -> Result<(), Box<dyn Error>> {
         dotenvy::dotenv()?;
     }
 
+    let app_name = "scheduler".to_string(); // otional env
     let api_token = required_env("API_TOKEN_KEY")?;
-    let decryption_keys = optional_env("DECRYPTION_KEYS")?;
-    let engine = Engine::new(EngineConfig {
-        redis_url: required_env("REDIS_URL")?,
-        database_config: DatabaseConfig {
+
+    let signing = Arc::new(Signing::new(SigningConfig {
+        key: required_env("JWT_SIGNING_KEY")?,
+    })?);
+
+    let encryption = Encryption::new(EncryptionConfig {
+        active_key: required_env("ACTIVE_KEY")?,
+        decryption_keys: optional_env("DECRYPTION_KEYS")?,
+    })?;
+
+    let database = Arc::new(
+        Database::new(DatabaseConfig {
             uri: required_env("MONGODB_URI")?,
-            database_name: "scheduler".to_string(),
-            encryption_config: EncryptionConfig {
-                active_key: required_env("ACTIVE_KEY")?,
-                decryption_keys,
-            },
-            options: None,
+            name: app_name.clone(),
+            encryption,
+            options: Some(DatabaseOptions {
+                documents_age_days: 30, // optional env
+            }),
+        })
+        .await?,
+    );
+
+    let processor = Processor::new(ProcessorConfig {
+        prefix: app_name.clone(),
+        signing: {
+            let signing = signing.clone();
+            Arc::new(move |audience: &String, body: Option<String>| {
+                signing.sign_jwt(audience, body)
+            })
         },
-        signing_config: SigningConfig {
-            key: required_env("JWT_SIGNING_KEY")?,
+        event: {
+            let database = database.clone();
+            Arc::new(
+                move |message_id: &String,
+                      event: Event|
+                      -> BoxFuture<'static, anyhow::Result<String>> {
+                    let database = database.clone();
+                    let message_id = message_id.clone();
+                    Box::pin(async move { database.insert_event(&message_id, event).await })
+                },
+            )
         },
-        options: EngineOptions {
-            default_prefix: "scheduler".to_string(),
-            default_concurrency: 1,
-            default_delay: 0,
-            default_retry: Retry {
+    });
+
+    let workers = Arc::new(Workers::new(WorkersConfig {
+        redis_url: required_env("REDIS_URL")?,
+        prefix: app_name,
+        processor,
+        default_options: WorkersDefaultOpts {
+            // optional env
+            delay: 0,
+            concurrency: 1,
+            retry: Retry {
                 attempts: 3,
                 delay: 5000,
                 strategy: Some("exponential".to_string()),
             },
         },
-    })
-    .await?;
+    }));
 
     let state = ApiState {
         api_token: Arc::from(api_token),
-        engine: Arc::new(engine),
+        database,
+        workers,
+        signing,
     };
 
+    let workers_handle = state.workers.clone();
     let trace_layer = trace_layer("RUST_LOG");
 
-    let protected_routes = Router::new()
-        .route("/api/v1/messages", post(create_message))
-        .route("/api/v1/messages/{id}", delete(cancel_message))
-        .route_layer(middleware::from_fn_with_state(state.clone(), authorize));
-
-    let app = Router::new()
-        .route("/api/v1/health", get(health))
-        .route("/api/v1/.well-known/jwks.json", get(jwks))
-        .merge(protected_routes)
+    let app = Router::<ApiState>::new()
+        .nest("/api/v1", v1_routes(state.clone()))
         .layer(trace_layer)
-        .with_state(state.clone());
+        .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
     info!("Server is running at http://0.0.0.0:3000");
     let serve_result = axum::serve(listener, app).await;
-    state.engine.close().await?;
+    workers_handle.close().await?;
     serve_result?;
     Ok(())
 }

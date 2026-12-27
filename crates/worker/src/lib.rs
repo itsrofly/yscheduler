@@ -55,8 +55,8 @@ impl Workers {
         Ok(())
     }
 
-    pub async fn create_job(&self, id: &String, msg: Message) -> Result<()> {
-        let name = match msg.flow.clone() {
+    pub async fn create_job(&self, id: &String, msg: Message) -> Result<String> {
+        let queue_name = match msg.flow.clone() {
             Some(f) => f.hash(),
             None => Ok("default".to_string()),
         }?;
@@ -64,18 +64,18 @@ impl Workers {
         'retry: loop {
             let cell = self
                 .registry
-                .entry(name.clone())
+                .entry(queue_name.clone())
                 .or_insert_with(|| OnceCell::new());
 
             let context = cell
                 .get_or_try_init(|| async {
                     let context: WorkerContext = Arc::new((
-                        self.create_queue(&name).await?,
-                        self.create_worker(&name, &msg.flow).await?,
+                        self.create_queue(&queue_name).await?,
+                        self.create_worker(&queue_name, &msg.flow).await?,
                         AtomicGate::new(),
                     ));
 
-                    create_idle_cleanup(name.clone(), context.clone(), self.registry.clone());
+                    create_idle_cleanup(queue_name.clone(), context.clone(), self.registry.clone());
                     Ok(context)
                 })
                 .await?;
@@ -105,19 +105,7 @@ impl Workers {
                 .remove_on_fail(RemoveOnFinish::Bool(true))
                 .await?;
 
-            // if manual_retry {
-            //     self.config
-            //         .database
-            //         .insert_event(id, Event::Retry(QueuedData { queue_name: name }))
-            //         .await?;
-            // } else {
-            //     self.config
-            //         .database
-            //         .insert_event(id, Event::Queued(QueuedData { queue_name: name }))
-            //         .await?;
-            // }
-
-            return Ok(());
+            return Ok(queue_name);
         }
     }
 
@@ -125,17 +113,8 @@ impl Workers {
         let queue = self.create_queue(queue_name).await?;
         let result = queue.remove(&id.to_string()).await?;
         queue.close().await;
-        Ok(result)
 
-        // if result? {
-        //     self.config
-        //         .database
-        //         .insert_event(id, Event::Canceled)
-        //         .await?;
-        //     Ok(true)
-        // } else {
-        //     Ok(false)
-        // }
+        Ok(result)
     }
 
     async fn create_queue(&self, name: &String) -> Result<Queue> {

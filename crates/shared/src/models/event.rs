@@ -7,8 +7,6 @@ pub enum Event {
     Processing(ProcessingData),
     Failed(FailedData),
     Completed(CompletedData),
-    UncaughtFailure(UncaughtFailureData),
-    Retry(QueuedData),
     Canceled,
 }
 
@@ -34,9 +32,4 @@ pub struct CompletedData {
     pub attempts: u32,
     pub response: String,
     pub status: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct UncaughtFailureData {
-    pub reason: String,
 }

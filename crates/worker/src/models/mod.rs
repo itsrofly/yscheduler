@@ -4,7 +4,6 @@ use anyhow::Result;
 use bullmq::{Queue, Worker};
 use dashmap::DashMap;
 use futures::future::BoxFuture;
-use reqwest::Client as Reqwest;
 use shared::models::{event::Event, retry::Retry};
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -27,9 +26,8 @@ pub struct WorkersConfig {
 #[derive(Clone)]
 pub struct ProcessorConfig {
     pub prefix: String,
-    pub reqwest: Reqwest,
-    pub event: fn(message_id: &String, event: Event) -> BoxFuture<Result<String>>,
-    pub signing: fn(audience: &String, body: Option<String>) -> String,
+    pub event: Arc<dyn Fn(&String, Event) -> BoxFuture<'static, Result<String>> + Send + Sync>,
+    pub signing: Arc<dyn Fn(&String, Option<String>) -> Result<String> + Send + Sync>,
 }
 
 pub type WorkerContext = Arc<(Queue, Worker, AtomicGate)>;
