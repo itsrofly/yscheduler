@@ -7,21 +7,12 @@ use bullmq::{
     options::RedisConnectionOptions, types::RemoveOnFinish, worker::ProcessorFn,
 };
 use dashmap::DashMap;
-use reqwest::Client as Reqwest;
-use shared::models::{
-    event::{Event, QueuedData},
-    flow::Flow,
-    message::Message,
-};
+use models::{WorkerContext, WorkerRegistry, WorkersConfig};
+use shared::models::{flow::Flow, message::Message};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::OnceCell;
-use utils::{
-    cleanup::create_idle_cleanup,
-    gate::AtomicGate,
-    processor::{ProcessorDeps, create_processor},
-};
-
-use models::{WorkerContext, WorkerRegistry, WorkersConfig};
+pub use utils::processor::Processor;
+use utils::{cleanup::create_idle_cleanup, gate::AtomicGate};
 
 pub struct Workers {
     registry: WorkerRegistry,
@@ -34,14 +25,9 @@ impl Workers {
     pub fn new(config: WorkersConfig) -> Self {
         Self {
             registry: Arc::new(DashMap::new()),
-            processor: create_processor(ProcessorDeps {
-                reqwest: Reqwest::new(),
-                prefix: config.prefix.clone(),
-                database: config.database.clone(),
-                signing: config.signing.clone(),
-            }),
+            processor: config.processor.get(),
             connection: RedisConnectionOptions {
-                url: config.redis.clone(),
+                url: config.redis_url.clone(),
                 ..Default::default()
             },
             config,
@@ -69,7 +55,7 @@ impl Workers {
         Ok(())
     }
 
-    pub async fn create_job(&self, id: &String, msg: Message, manual_retry: bool) -> Result<()> {
+    pub async fn create_job(&self, id: &String, msg: Message) -> Result<()> {
         let name = match msg.flow.clone() {
             Some(f) => f.hash(),
             None => Ok("default".to_string()),
@@ -104,9 +90,10 @@ impl Workers {
             let retry = msg
                 .retry
                 .clone()
-                .unwrap_or(self.config.default.retry.clone());
+                .unwrap_or(self.config.default_options.retry.clone());
 
-            let delay = Duration::from_millis(msg.delay.unwrap_or(self.config.default.delay));
+            let delay =
+                Duration::from_millis(msg.delay.unwrap_or(self.config.default_options.delay));
 
             queue
                 .add("message", &msg)
@@ -118,17 +105,17 @@ impl Workers {
                 .remove_on_fail(RemoveOnFinish::Bool(true))
                 .await?;
 
-            if manual_retry {
-                self.config
-                    .database
-                    .insert_event(id, Event::Retry(QueuedData { queue_name: name }))
-                    .await?;
-            } else {
-                self.config
-                    .database
-                    .insert_event(id, Event::Queued(QueuedData { queue_name: name }))
-                    .await?;
-            }
+            // if manual_retry {
+            //     self.config
+            //         .database
+            //         .insert_event(id, Event::Retry(QueuedData { queue_name: name }))
+            //         .await?;
+            // } else {
+            //     self.config
+            //         .database
+            //         .insert_event(id, Event::Queued(QueuedData { queue_name: name }))
+            //         .await?;
+            // }
 
             return Ok(());
         }
@@ -136,18 +123,19 @@ impl Workers {
 
     pub async fn cancel_job(&self, id: &String, queue_name: &String) -> Result<bool> {
         let queue = self.create_queue(queue_name).await?;
-        let result = queue.remove(&id.to_string()).await;
+        let result = queue.remove(&id.to_string()).await?;
         queue.close().await;
+        Ok(result)
 
-        if result? {
-            self.config
-                .database
-                .insert_event(id, Event::Canceled)
-                .await?;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        // if result? {
+        //     self.config
+        //         .database
+        //         .insert_event(id, Event::Canceled)
+        //         .await?;
+        //     Ok(true)
+        // } else {
+        //     Ok(false)
+        // }
     }
 
     async fn create_queue(&self, name: &String) -> Result<Queue> {
@@ -164,8 +152,10 @@ impl Workers {
 
     async fn create_worker(&self, name: &String, flow: &Option<Flow>) -> Result<Worker> {
         let concurrency = match flow {
-            Some(f) => f.concurrency.unwrap_or(self.config.default.concurrency),
-            None => self.config.default.concurrency,
+            Some(f) => f
+                .concurrency
+                .unwrap_or(self.config.default_options.concurrency),
+            None => self.config.default_options.concurrency,
         };
 
         let limiter = match flow {

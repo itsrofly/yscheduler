@@ -1,15 +1,16 @@
-use crate::utils::gate::AtomicGate;
+use crate::{Processor, utils::gate::AtomicGate};
 
+use anyhow::Result;
 use bullmq::{Queue, Worker};
-use crypto::Signing;
 use dashmap::DashMap;
-use database::Database;
-use shared::models::retry::Retry;
+use futures::future::BoxFuture;
+use reqwest::Client as Reqwest;
+use shared::models::{event::Event, retry::Retry};
 use std::sync::Arc;
 use tokio::sync::OnceCell;
 
 #[derive(Clone)]
-pub struct WorkersDefault {
+pub struct WorkersDefaultOpts {
     pub concurrency: usize,
     pub retry: Retry,
     pub delay: u64,
@@ -18,10 +19,17 @@ pub struct WorkersDefault {
 #[derive(Clone)]
 pub struct WorkersConfig {
     pub prefix: String,
-    pub redis: String,
-    pub database: Arc<Database>,
-    pub signing: Arc<Signing>,
-    pub default: WorkersDefault,
+    pub redis_url: String,
+    pub processor: Processor,
+    pub default_options: WorkersDefaultOpts,
+}
+
+#[derive(Clone)]
+pub struct ProcessorConfig {
+    pub prefix: String,
+    pub reqwest: Reqwest,
+    pub event: fn(message_id: &String, event: Event) -> BoxFuture<Result<String>>,
+    pub signing: fn(audience: &String, body: Option<String>) -> String,
 }
 
 pub type WorkerContext = Arc<(Queue, Worker, AtomicGate)>;

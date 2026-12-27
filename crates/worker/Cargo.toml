@@ -16,5 +16,4 @@ dashmap = "6.2.1"
 
 
 shared = { path = "../shared" }
-crypto = { path = "../crypto" }
-database = { path = "../database" }
+futures = "0.3.34"
