@@ -66,7 +66,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         signing: {
             let signing = signing.clone();
             Arc::new(move |audience: &String, body: Option<String>| {
-                signing.sign_jwt(audience, body)
+                match signing.sign_jwt(audience, body) {
+                    Ok(token) => Ok(format!("Bearer {}", token)),
+                    Err(e) => Err(e),
+                }
             })
         },
         event: {
@@ -109,10 +112,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let workers_handle = state.workers.clone();
     let trace_layer = trace_layer("RUST_LOG");
 
-    let app = Router::<ApiState>::new()
+    let app = Router::new()
         .nest("/api/v1", v1_routes(state.clone()))
-        .layer(trace_layer)
-        .with_state(state);
+        .layer(trace_layer);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
     info!("Server is running at http://0.0.0.0:3000");

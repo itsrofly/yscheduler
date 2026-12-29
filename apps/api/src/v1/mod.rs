@@ -16,14 +16,14 @@ use axum::{
     middleware::{self},
 };
 
-pub fn v1_routes(state: ApiState) -> Router<ApiState> {
+pub fn v1_routes(state: ApiState) -> Router {
     let protected_routes = Router::<ApiState>::new()
         .nest("/messages", messages_routes())
-        .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
-        .with_state(state);
+        .route_layer(middleware::from_fn_with_state(state.clone(), authorize));
 
     Router::new()
+        .merge(protected_routes)
         .nest("/.well-known", wellk_now_routes())
         .nest("/health", health_routes())
-        .merge(protected_routes)
+        .with_state(state)
 }
