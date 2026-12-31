@@ -4,16 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bullmq = { version = "1.5.2", package = "bullmq-official" }
-anyhow = "1.0.104"
-serde = "1.0.229"
-serde_json = "1.0.151"
+
 reqwest = "0.13.5"
 http = "1.6.0"
-tokio = "1.54.1"
-tracing = "0.1.44"
 dashmap = "6.2.1"
 
+bullmq = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
 
 shared = { path = "../shared" }
-futures = "0.3.34"
