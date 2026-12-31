@@ -4,7 +4,7 @@ use std::sync::Arc;
 use worker::Workers;
 
 #[derive(Clone)]
-pub struct ApiState {
+pub struct V1State {
     pub api_token: Arc<str>,
     pub workers: Arc<Workers>,
     pub database: Arc<Database>,

@@ -1,4 +1,4 @@
-use crate::models::api::ApiState;
+use crate::models::api::V1State;
 
 use axum::{
     Json, Router,
@@ -13,14 +13,14 @@ use shared::models::{
 };
 use validator::Validate;
 
-pub fn messages_routes() -> Router<ApiState> {
+pub fn messages_routes() -> Router<V1State> {
     Router::new()
         .route("/", post(create_message))
         .route("/{id}", delete(cancel_message))
 }
 
 pub async fn create_message(
-    State(state): State<ApiState>,
+    State(state): State<V1State>,
     Json(request): Json<Message>,
 ) -> Result<(StatusCode, Json<MessageId>), (StatusCode, String)> {
     let message = request;
@@ -75,7 +75,7 @@ pub async fn create_message(
 }
 
 pub async fn cancel_message(
-    State(state): State<ApiState>,
+    State(state): State<V1State>,
     RoutePath(id): RoutePath<String>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     if id.len() != 24 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {

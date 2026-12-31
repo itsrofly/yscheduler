@@ -1,4 +1,4 @@
-use crate::models::api::ApiState;
+use crate::models::api::V1State;
 use tracing::info;
 
 use axum::{
@@ -10,7 +10,7 @@ use axum::{
 };
 
 pub async fn authorize(
-    State(state): State<ApiState>,
+    State(state): State<V1State>,
     request: Request<Body>,
     next: Next,
 ) -> Response {
