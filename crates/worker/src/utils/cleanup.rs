@@ -1,6 +1,7 @@
 use crate::{WorkerContext, WorkerRegistry};
 use anyhow::Result;
 use bullmq::{Queue, worker::WorkerEvent};
+use std::time::Duration;
 
 pub struct CleanUp {}
 
@@ -10,6 +11,7 @@ impl CleanUp {
         name: String,
         context: WorkerContext,
         registry: WorkerRegistry,
+        grace: Duration,
     ) -> tokio::task::JoinHandle<Result<()>> {
         tokio::spawn(async move {
             let (queue, worker, gate) = context.as_ref();
@@ -26,9 +28,17 @@ impl CleanUp {
                 let mut jobs = Self::get_jobs(queue).await?;
 
                 if jobs == 0 {
+                    tokio::time::sleep(grace).await;
+
+                    // We must check again after the grace period.
+                    jobs = Self::get_jobs(queue).await?;
+                    if jobs != 0 {
+                        continue;
+                    }
+
                     let unplug = gate.try_unplug();
                     if !unplug {
-                        continue;
+                        continue; // It means there's new coming job
                     } // From this point on, there will be no new entries
 
                     // But it may still exist jobs

@@ -91,6 +91,7 @@ pub async fn get_v1_routes() -> Result<(Router, V1State), Box<dyn Error>> {
         redis_url: required_env("REDIS_URL")?,
         prefix: app_name,
         processor,
+        idle_grace_period: 30_000, // optional env
         default_options: WorkersDefaultOpts {
             // optional env
             delay: 0,

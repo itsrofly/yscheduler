@@ -21,6 +21,7 @@ pub struct WorkersConfig {
     pub redis_url: String,
     pub processor: Processor,
     pub default_options: WorkersDefaultOpts,
+    pub idle_grace_period: u64,
 }
 
 #[derive(Clone)]

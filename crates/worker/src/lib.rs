@@ -83,6 +83,7 @@ impl Workers {
                             queue_name.clone(),
                             context.clone(),
                             self.registry.clone(),
+                            Duration::from_millis(self.config.idle_grace_period),
                         );
                         Ok(context)
                     })
