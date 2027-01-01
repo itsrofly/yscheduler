@@ -21,6 +21,7 @@ pub struct Workers {
     connection: RedisConnectionOptions,
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure_all)]
 impl Workers {
     pub fn new(config: WorkersConfig) -> Self {
         Self {
@@ -44,7 +45,7 @@ impl Workers {
                         continue 'retry;
                     }
 
-                    worker.close(60_000).await?;
+                    worker.close(30_000).await?;
                     queue.close().await;
                     break 'retry;
                 }

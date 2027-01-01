@@ -18,6 +18,7 @@ pub struct Processor {
     pub config: ProcessorConfig,
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure_all)]
 impl Processor {
     pub fn new(config: ProcessorConfig) -> Self {
         Self {

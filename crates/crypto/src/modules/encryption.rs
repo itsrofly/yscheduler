@@ -20,6 +20,7 @@ pub struct Encryption {
     decryption_ciphers: HashMap<String, Cipher>,
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure_all)]
 impl Encryption {
     pub fn new(config: EncryptionConfig) -> Result<Self> {
         let active_cipher: Cipher = Self::load_key(config.active_key)?;

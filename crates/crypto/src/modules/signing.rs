@@ -11,6 +11,7 @@ pub struct Signing {
     public_key: ES256PublicKey,
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure_all)]
 impl Signing {
     pub fn new(config: SigningConfig) -> Result<Self> {
         let signing_key = Self::load_key(config.key)?;

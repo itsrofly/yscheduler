@@ -19,6 +19,7 @@ pub fn messages_routes() -> Router<V1State> {
         .route("/{id}", delete(cancel_message))
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure)]
 pub async fn create_message(
     State(state): State<V1State>,
     Json(request): Json<Message>,
@@ -74,6 +75,7 @@ pub async fn create_message(
     Ok((StatusCode::CREATED, Json(MessageId { id: message_id })))
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure)]
 pub async fn cancel_message(
     State(state): State<V1State>,
     RoutePath(id): RoutePath<String>,

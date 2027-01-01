@@ -7,6 +7,7 @@ pub struct AtomicGate {
     state: AtomicIsize,
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure_all)]
 impl AtomicGate {
     pub fn new() -> Self {
         Self {

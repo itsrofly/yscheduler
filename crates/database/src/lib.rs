@@ -31,6 +31,7 @@ pub struct Database {
     options: DatabaseOptions,
 }
 
+#[cfg_attr(feature = "profiling", hotpath::measure_all)]
 impl Database {
     pub async fn new(config: DatabaseConfig) -> Result<Self> {
         let client = Client::with_uri_str(config.uri).await?;

@@ -1,6 +1,7 @@
 use crate::{WorkerContext, WorkerRegistry};
 use bullmq::worker::WorkerEvent;
 
+#[cfg_attr(feature = "profiling", hotpath::measure)]
 pub fn create_idle_cleanup(
     name: String,
     context: WorkerContext,
