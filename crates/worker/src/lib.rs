@@ -1,3 +1,4 @@
+mod macros;
 pub mod models;
 mod utils;
 
@@ -12,7 +13,7 @@ use shared::models::{flow::Flow, message::Message};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::OnceCell;
 pub use utils::processor::Processor;
-use utils::{cleanup::create_idle_cleanup, gate::AtomicGate};
+use utils::{cleanup::CleanUp, gate::AtomicGate};
 
 pub struct Workers {
     registry: WorkerRegistry,
@@ -62,52 +63,60 @@ impl Workers {
             None => Ok("default".to_string()),
         }?;
 
-        'retry: loop {
-            let cell = self
-                .registry
-                .entry(queue_name.clone())
-                .or_insert_with(|| OnceCell::new());
+        profile_block!("worker::Workers::create_job::retry", {
+            'retry: loop {
+                let cell = profile_block!("worker::Workers::create_job::or_insert_with", {
+                    self.registry
+                        .entry(queue_name.clone())
+                        .or_insert_with(|| OnceCell::new())
+                });
 
-            let context = cell
-                .get_or_try_init(|| async {
-                    let context: WorkerContext = Arc::new((
-                        self.create_queue(&queue_name).await?,
-                        self.create_worker(&queue_name, &msg.flow).await?,
-                        AtomicGate::new(),
-                    ));
+                let context = profile_block!("worker::Workers::create_job::get_or_try_init", {
+                    cell.get_or_try_init(|| async {
+                        let context: WorkerContext = Arc::new((
+                            self.create_queue(&queue_name).await?,
+                            self.create_worker(&queue_name, &msg.flow).await?,
+                            AtomicGate::new(),
+                        ));
 
-                    create_idle_cleanup(queue_name.clone(), context.clone(), self.registry.clone());
-                    Ok(context)
-                })
-                .await?;
+                        CleanUp::set_idle_cleanup(
+                            queue_name.clone(),
+                            context.clone(),
+                            self.registry.clone(),
+                        );
+                        Ok(context)
+                    })
+                    .await?
+                });
 
-            let (queue, _, gate) = context.as_ref();
+                let (queue, _, gate) = context.as_ref();
 
-            let guard = gate.enter();
-            if guard.is_none() {
-                continue 'retry;
+                let guard = gate.enter();
+                if guard.is_none() {
+                    continue 'retry;
+                }
+
+                let retry = msg
+                    .retry
+                    .clone()
+                    .unwrap_or(self.config.default_options.retry.clone());
+
+                let delay =
+                    Duration::from_millis(msg.delay.unwrap_or(self.config.default_options.delay));
+
+                queue
+                    .add("message", &msg)
+                    .job_id(id.to_string())
+                    .delay(delay)
+                    .attempts(retry.attempts.clone())
+                    .backoff(retry.get_backoff())
+                    .remove_on_complete(RemoveOnFinish::Bool(true))
+                    .remove_on_fail(RemoveOnFinish::Bool(true))
+                    .await?;
+
+                return Ok(queue_name);
             }
-
-            let retry = msg
-                .retry
-                .clone()
-                .unwrap_or(self.config.default_options.retry.clone());
-
-            let delay =
-                Duration::from_millis(msg.delay.unwrap_or(self.config.default_options.delay));
-
-            queue
-                .add("message", &msg)
-                .job_id(id.to_string())
-                .delay(delay)
-                .attempts(retry.attempts.clone())
-                .backoff(retry.get_backoff())
-                .remove_on_complete(RemoveOnFinish::Bool(true))
-                .remove_on_fail(RemoveOnFinish::Bool(true))
-                .await?;
-
-            return Ok(queue_name);
-        }
+        })
     }
 
     pub async fn cancel_job(&self, id: &String, queue_name: &String) -> Result<bool> {

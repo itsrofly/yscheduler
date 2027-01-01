@@ -1,39 +1,57 @@
 use crate::{WorkerContext, WorkerRegistry};
-use bullmq::worker::WorkerEvent;
+use anyhow::Result;
+use bullmq::{Queue, worker::WorkerEvent};
 
-#[cfg_attr(feature = "profiling", hotpath::measure)]
-pub fn create_idle_cleanup(
-    name: String,
-    context: WorkerContext,
-    registry: WorkerRegistry,
-) -> tokio::task::JoinHandle<anyhow::Result<()>> {
-    tokio::spawn(async move {
-        let (queue, worker, gate) = context.as_ref();
+pub struct CleanUp {}
 
-        while let Some(event) = worker.next_event().await {
-            match event {
-                WorkerEvent::Failed { .. }
-                | WorkerEvent::Completed { .. }
-                | WorkerEvent::Drained => {}
-                WorkerEvent::Closed => break,
-                _ => continue,
+#[cfg_attr(feature = "profiling", hotpath::measure_all)]
+impl CleanUp {
+    pub fn set_idle_cleanup(
+        name: String,
+        context: WorkerContext,
+        registry: WorkerRegistry,
+    ) -> tokio::task::JoinHandle<Result<()>> {
+        tokio::spawn(async move {
+            let (queue, worker, gate) = context.as_ref();
+
+            while let Some(event) = worker.next_event().await {
+                match event {
+                    WorkerEvent::Failed { .. }
+                    | WorkerEvent::Completed { .. }
+                    | WorkerEvent::Drained => {}
+                    WorkerEvent::Closed => break,
+                    _ => continue,
+                }
+
+                let mut jobs = Self::get_jobs(queue).await?;
+
+                if jobs == 0 {
+                    let unplug = gate.try_unplug();
+                    if !unplug {
+                        continue;
+                    } // From this point on, there will be no new entries
+
+                    // But it may still exist jobs
+                    jobs = Self::get_jobs(queue).await?;
+                    if jobs != 0 {
+                        gate.try_plug();
+                        continue;
+                    }
+
+                    worker.close(30_000).await?;
+                    queue.close().await;
+
+                    registry.remove(&name);
+                    break;
+                }
             }
 
-            let unplug = gate.try_unplug();
-            if !unplug {
-                continue;
-            }
+            Ok(())
+        })
+    }
 
-            let counts = queue.get_job_counts().await?;
-            if counts.waiting == 0 && counts.delayed == 0 && counts.active == 0 {
-                worker.close(30_000).await?;
-                queue.close().await;
-
-                registry.remove(&name);
-                break;
-            }
-        }
-
-        Ok(())
-    })
+    pub async fn get_jobs(queue: &Queue) -> Result<u64> {
+        let counts = queue.get_job_counts().await?;
+        Ok(counts.waiting + counts.delayed + counts.active)
+    }
 }
