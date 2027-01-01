@@ -1,24 +1,24 @@
 {
-    "name": "yscheduler",
-    "packageManager": "yarn@4.18.1",
-    "engines": {
-        "node": ">= 22.14.0 < 23 || >= 23.6.0"
-    },
-    "private": true,
-    "scripts": {
-        "dev": "APP_ENV=development RUST_LOG=DEBUG cargo run -p api",
-        "gen:encryption": "cargo run -p engine --bin gen_encryption_key",
-        "gen:signing": "cargo run -p engine --bin gen_signing_key",
-        "test": "yarn workspace @yscheduler/testing run test",
-        "build:js:sdk": "yarn workspaces foreach --recursive --from @yscheduler/sdk run build",
-        "postinstall": "yarn build:js:sdk"
-    },
-    "workspaces": [
-        "apps/dashboard",
-        "packages/sdk/js",
-        "tests"
-    ],
-    "devDependencies": {
-        "prettier": "catalog:"
-    }
+  "name": "yscheduler",
+  "packageManager": "yarn@4.18.1",
+  "engines": {
+    "node": ">= 22.14.0 < 23 || >= 23.6.0"
+  },
+  "private": true,
+  "scripts": {
+    "dev": "APP_ENV=development cargo run -p api --features profiling",
+    "gen:encryption": "cargo run -p crypto --bin gen_encryption_key",
+    "gen:signing": "cargo run -p crypto --bin gen_signing_key",
+    "test": "yarn workspace @yscheduler/testing run test",
+    "build:js:sdk": "yarn workspaces foreach --recursive --from @yscheduler/sdk run build",
+    "postinstall": "yarn build:js:sdk"
+  },
+  "workspaces": [
+    "apps/dashboard",
+    "packages/js",
+    "tests"
+  ],
+  "devDependencies": {
+    "prettier": "catalog:"
+  }
 }

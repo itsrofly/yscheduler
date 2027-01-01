@@ -1,0 +1,19 @@
+[package]
+name = "crypto"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+base64 = "0.23.1"
+jwt-simple = "0.15.1"
+aes-gcm = { version = "0.11.1", features = ["arrayvec"] }
+
+hotpath = { workspace = true, optional = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+anyhow = { workspace = true }
+serde = { workspace = true }
+
+[features]
+profiling = ["dep:hotpath", "hotpath/hotpath", "hotpath/hotpath-alloc"]

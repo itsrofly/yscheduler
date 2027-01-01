@@ -1,8 +1,12 @@
-use engine::Engine;
+use crypto::Signing;
+use database::Database;
 use std::sync::Arc;
+use worker::Workers;
 
 #[derive(Clone)]
-pub struct ApiState {
+pub struct V1State {
     pub api_token: Arc<str>,
-    pub engine: Arc<Engine>,
+    pub workers: Arc<Workers>,
+    pub database: Arc<Database>,
+    pub signing: Arc<Signing>,
 }

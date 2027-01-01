@@ -1,93 +1,63 @@
-mod endpoints;
 mod models;
 mod utils;
+mod v1;
 
-use axum::{
-    Router,
-    middleware::{self},
-    routing::{delete, get, post},
-};
-
-use engine::{
-    DatabaseConfig, EncryptionConfig, Engine, EngineConfig, EngineOptions, SigningConfig,
-    models::retry::Retry,
-};
-use models::api::ApiState;
-
-use std::{error::Error, sync::Arc};
-
+use axum::Router;
+use std::error::Error;
 use tracing::info;
+use utils::trace::trace_layer;
 
-use utils::{
-    env::{optional_env, required_env},
-    trace::trace_layer,
-};
-
-use endpoints::{
-    health::health,
-    jwks::jwks,
-    messages::{cancel_message, create_message},
-    middlewares::authorize,
-};
+use v1::get_v1_routes;
 
 #[tokio::main]
+#[cfg_attr(feature = "profiling", hotpath::main(
+    format = "json-pretty",
+    output_path = "reports/hotpath/report.json",
+    percentiles = [0.0, 50.0, 95.0, 100.0],
+    report = "functions-timing,functions-alloc",
+    limit = 0
+))]
 async fn main() -> Result<(), Box<dyn Error>> {
     if std::env::var("APP_ENV").as_deref() == Ok("development") {
         dotenvy::dotenv()?;
     }
 
-    let api_token = required_env("API_TOKEN_KEY")?;
-    let decryption_keys = optional_env("DECRYPTION_KEYS")?;
-    let engine = Engine::new(EngineConfig {
-        redis_url: required_env("REDIS_URL")?,
-        database_config: DatabaseConfig {
-            uri: required_env("MONGODB_URI")?,
-            database_name: "scheduler".to_string(),
-            encryption_config: EncryptionConfig {
-                active_key: required_env("ACTIVE_KEY")?,
-                decryption_keys,
-            },
-            options: None,
-        },
-        signing_config: SigningConfig {
-            key: required_env("JWT_SIGNING_KEY")?,
-        },
-        options: EngineOptions {
-            default_prefix: "scheduler".to_string(),
-            default_concurrency: 1,
-            default_delay: 0,
-            default_retry: Retry {
-                attempts: 3,
-                delay: 5000,
-                strategy: Some("exponential".to_string()),
-            },
-        },
-    })
-    .await?;
-
-    let state = ApiState {
-        api_token: Arc::from(api_token),
-        engine: Arc::new(engine),
-    };
-
     let trace_layer = trace_layer("RUST_LOG");
-
-    let protected_routes = Router::new()
-        .route("/api/v1/messages", post(create_message))
-        .route("/api/v1/messages/{id}", delete(cancel_message))
-        .route_layer(middleware::from_fn_with_state(state.clone(), authorize));
-
-    let app = Router::new()
-        .route("/api/v1/health", get(health))
-        .route("/api/v1/.well-known/jwks.json", get(jwks))
-        .merge(protected_routes)
-        .layer(trace_layer)
-        .with_state(state.clone());
+    let (v1_routes, v1_state) = get_v1_routes().await?;
+    let app = Router::new().nest("/api/v1", v1_routes).layer(trace_layer);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await?;
     info!("Server is running at http://0.0.0.0:3000");
-    let serve_result = axum::serve(listener, app).await;
-    state.engine.close().await?;
+    let serve_result = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await;
+    v1_state.workers.close().await?;
     serve_result?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install signal handler")
+            .recv()
+            .await;
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+
+    tracing::info!("Shutdown signal received");
 }

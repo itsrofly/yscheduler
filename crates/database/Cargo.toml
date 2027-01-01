@@ -1,0 +1,27 @@
+[package]
+name = "database"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+mongodb = "3.10.2"
+
+hotpath = { workspace = true, optional = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+shared = { path = "../shared" }
+crypto = { path = "../crypto" }
+
+[dev-dependencies]
+dotenvy = { workspace = true }
+tokio = { workspace = true }
+
+[features]
+profiling = [
+    "dep:hotpath",
+    "hotpath/hotpath",
+    "hotpath/hotpath-alloc",
+    "crypto/profiling",
+]
