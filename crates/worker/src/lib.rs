@@ -46,7 +46,7 @@ impl Workers {
                         continue 'retry;
                     }
 
-                    worker.close(30_000).await?;
+                    worker.close(self.config.idle_grace_period).await?;
                     queue.close().await;
                     break 'retry;
                 }
