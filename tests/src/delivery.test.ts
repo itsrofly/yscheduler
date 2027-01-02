@@ -340,14 +340,12 @@ describe("Message delivery", () => {
     });
 
     try {
+      startTime = performance.now();
       await scheduler
         .createMessage({
           url: `http://${hostname}:${address.port}/${randomPath}`,
           method: "GET",
           delay,
-        })
-        .then(() => {
-          startTime = performance.now();
         });
       await delivery;
     } finally {

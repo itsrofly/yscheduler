@@ -1772,9 +1772,9 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@yscheduler/sdk@workspace:*, @yscheduler/sdk@workspace:packages/sdk/js":
+"@yscheduler/sdk@workspace:*, @yscheduler/sdk@workspace:packages/js":
   version: 0.0.0-use.local
-  resolution: "@yscheduler/sdk@workspace:packages/sdk/js"
+  resolution: "@yscheduler/sdk@workspace:packages/js"
   dependencies:
     "@types/node": "catalog:"
     jose: "catalog:"

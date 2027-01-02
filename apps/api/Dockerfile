@@ -8,9 +8,8 @@ RUN apt-get update \
 
 COPY Cargo.toml Cargo.lock ./
 COPY apps/api/Cargo.toml apps/api/Cargo.toml
-COPY packages/engine/Cargo.toml packages/engine/Cargo.toml
+COPY crates/ crates/
 COPY apps/api/src apps/api/src
-COPY packages/engine/src packages/engine/src
 
 RUN cargo build --locked --release -p api
 

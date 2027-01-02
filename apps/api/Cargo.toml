@@ -4,16 +4,34 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-engine = { path = "../../packages/engine" }
 axum = "0.8.9"
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
-dotenvy = "0.15.7"
-validator = "0.21.0"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-uuid = { version = "1", features = ["v4"] }
 tower-http = { version = "0.7.1", default-features = false, features = [
     "trace",
 ] }
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+
+hotpath = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+anyhow = { workspace = true }
+futures = { workspace = true }
+dotenvy = { workspace = true }
+validator = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+worker = { path = "../../crates/worker" }
+database = { path = "../../crates/database" }
+crypto = { path = "../../crates/crypto" }
+shared = { path = "../../crates/shared" }
+
+[features]
+profiling = [
+    "dep:hotpath",
+    "hotpath/hotpath",
+    "hotpath/hotpath-alloc",
+    "worker/profiling",
+    "database/profiling",
+    "crypto/profiling",
+]

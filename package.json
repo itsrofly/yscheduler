@@ -6,25 +6,19 @@
   },
   "private": true,
   "scripts": {
-    "dev:api": "APP_ENV=development RUST_LOG=DEBUG cargo run -p api",
-    "dev:dashboard": "yarn workspace @yscheduler/dashboard run dev",
-    "dev": "concurrently \"yarn dev:api\" \"yarn dev:dashboard\"",
-    "build:api": "cargo build -p api",
-    "build:dashboard": "yarn workspace @yscheduler/dashboard run build",
-    "build": "concurrently \"yarn build:api\" \"yarn build:dashboard\"",
-    "gen:encryption": "cargo run -p engine --bin gen_encryption_key",
-    "gen:signing": "cargo run -p engine --bin gen_signing_key",
+    "dev": "APP_ENV=development cargo run -p api --features profiling",
+    "gen:encryption": "cargo run -p crypto --bin gen_encryption_key",
+    "gen:signing": "cargo run -p crypto --bin gen_signing_key",
     "test": "yarn workspace @yscheduler/testing run test",
     "build:js:sdk": "yarn workspaces foreach --recursive --from @yscheduler/sdk run build",
     "postinstall": "yarn build:js:sdk"
   },
   "workspaces": [
     "apps/dashboard",
-    "packages/sdk/js",
+    "packages/js",
     "tests"
   ],
   "devDependencies": {
-    "concurrently": "catalog:",
     "prettier": "catalog:"
   }
 }
